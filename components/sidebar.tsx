@@ -1,150 +1,169 @@
-"use client"
+"use client";
 
-import { motion } from "framer-motion"
-import Link from "next/link"
-import { usePathname } from "next/navigation"
-import { useEffect, useState } from "react"
-import { useWallet } from "./wallet-provider"
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
+import { useWallet } from "@solana/wallet-adapter-react";
+import dynamic from "next/dynamic";
 import {
-  ArrowRightIcon,
-  Cog6ToothIcon,
-  CommandLineIcon,
-  CubeTransparentIcon,
-  DocumentTextIcon,
-  HomeIcon,
-  RocketLaunchIcon,
-  Square3Stack3DIcon,
-} from "@heroicons/react/24/outline"
-import { WalletMultiButton } from "@solana/wallet-adapter-react-ui"
+  Home,
+  Rocket,
+  LayoutGrid,
+  BookOpen,
+  Settings,
+  FlaskConical,
+  Activity,
+} from "lucide-react";
+
+const WalletMultiButton = dynamic(
+  () => import("@solana/wallet-adapter-react-ui").then((m) => m.WalletMultiButton),
+  { ssr: false }
+);
+
+type NavItem = {
+  name: string;
+  href: string;
+  icon: typeof Home;
+  external?: boolean;
+};
+
+const NAV: NavItem[] = [
+  { name: "Overview",       href: "/",            icon: Home },
+  { name: "Deploy",         href: "/deploy",      icon: Rocket },
+  { name: "Projects",       href: "/dashboard",   icon: LayoutGrid },
+  { name: "nilCC Lab",      href: "/test-nilcc",  icon: FlaskConical },
+];
+
+const META: NavItem[] = [
+  { name: "Documentation",  href: "#", icon: BookOpen },
+  { name: "Settings",       href: "#", icon: Settings },
+];
+
+function shorten(addr: string) {
+  return `${addr.slice(0, 4)}…${addr.slice(-4)}`;
+}
 
 export function Sidebar() {
-  const pathname = usePathname()
-  const { isConnected, address } = useWallet()
-  const [time, setTime] = useState(new Date())
-
-  // Update time every minute
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setTime(new Date())
-    }, 60000)
-    return () => clearInterval(timer)
-  }, [])
-
-  const navItems = [
-    { name: "Home", href: "/", icon: HomeIcon },
-    { name: "Deploy", href: "/deploy", icon: RocketLaunchIcon },
-    { name: "Dashboard", href: "/dashboard", icon: Square3Stack3DIcon },
-    { name: "Documentation", href: "#", icon: DocumentTextIcon },
-    { name: "Settings", href: "#", icon: Cog6ToothIcon },
-  ]
+  const pathname = usePathname();
+  const { publicKey, connected } = useWallet();
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
 
   return (
-    <motion.aside
-      initial={{ x: -20, opacity: 0 }}
-      animate={{ x: 0, opacity: 1 }}
-      transition={{ duration: 0.5 }}
-      className="fixed left-0 top-0 z-30 h-screen w-64 flex-col glassmorphism border-r border-white/5"
-    >
-      {/* Sidebar Header */}
-      <div className="flex h-16 items-center justify-center border-b border-white/5 px-4">
-        <Link href="/" className="flex items-center gap-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-purple-700 to-purple-500 shadow-lg">
-            <CubeTransparentIcon className="h-5 w-5 text-white" />
+    <aside className="fixed left-0 top-0 z-30 hidden h-screen w-64 flex-col border-r border-wz-border bg-wz-surface md:flex">
+      {/* Brand */}
+      <div className="flex h-14 items-center gap-2.5 border-b border-wz-border px-5">
+        <Link href="/" className="flex items-center gap-2.5">
+          <div className="relative flex h-7 w-7 items-center justify-center rounded-md bg-wz-accent/12 ring-1 ring-wz-accent/30">
+            <span className="text-[13px] font-bold text-wz-accent">W</span>
           </div>
-          <span className="text-xl font-bold purple-gradient-text">Solynx</span>
+          <div className="flex items-baseline gap-1.5">
+            <span className="text-[15px] font-semibold tracking-tight text-wz-fg">
+              Web<span className="text-wz-accent">Zen</span>
+            </span>
+            <span className="rounded bg-wz-surface3 px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wider text-wz-dim">
+              Beta
+            </span>
+          </div>
         </Link>
       </div>
 
-      {/* Network Status */}
-      <div className="mt-6 px-4">
-        <div className="rounded-lg bg-black/40 p-3">
-          <div className="mb-2 flex items-center justify-between">
-            <span className="text-xs font-medium text-gray-400">Network Status</span>
-            <span className="flex h-2 w-2 rounded-full bg-green-500 shadow-[0_0_8px_rgba(74,222,128,0.5)]"></span>
+      {/* Network status */}
+      <div className="px-3 pt-4">
+        <div className="rounded-lg border border-wz-border bg-wz-surface2 px-3 py-2.5">
+          <div className="mb-1 flex items-center justify-between">
+            <span className="text-[10px] font-medium uppercase tracking-wider text-wz-dim">
+              Network
+            </span>
+            <span className="flex items-center gap-1.5 text-[10px] text-wz-accent">
+              <span className="h-1.5 w-1.5 rounded-full bg-wz-accent shadow-[0_0_6px_var(--wz-accent)]" />
+              Online
+            </span>
           </div>
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-medium">Solana Devnet</span>
-            <span className="text-xs text-gray-400">Block 18245631</span>
+          <div className="text-[13px] font-medium text-wz-fg">Solana Devnet</div>
+          <div className="mt-0.5 flex items-center gap-1 text-[11px] text-wz-dim">
+            <Activity className="h-3 w-3" />
+            <span className="wz-mono">5 USDC / deploy</span>
           </div>
         </div>
       </div>
 
-      {/* Navigation */}
-      <nav className="mt-6 flex-1 space-y-1 px-2">
-        {navItems.map((item) => {
-          const isActive = pathname === item.href
-          return (
-            <Link key={item.name} href={item.href}>
-              <motion.div
-                whileHover={{ x: 4 }}
-                className={`group flex items-center rounded-lg px-3 py-2 text-sm font-medium transition-all duration-200 ${
-                  isActive
-                    ? "bg-gradient-to-r from-purple-900/70 to-purple-800/30 text-white"
-                    : "text-gray-300 hover:bg-white/5"
+      {/* Primary nav */}
+      <nav className="mt-5 flex-1 px-2">
+        <div className="mb-2 px-3 text-[10px] font-medium uppercase tracking-wider text-wz-faint">
+          Workspace
+        </div>
+        <div className="space-y-0.5">
+          {NAV.map((item) => {
+            const active = pathname === item.href;
+            const Icon = item.icon;
+            return (
+              <Link
+                key={item.name}
+                href={item.href}
+                className={`group flex items-center gap-3 rounded-md px-3 py-2 text-[13px] font-medium transition-colors ${
+                  active
+                    ? "bg-wz-surface3 text-wz-fg"
+                    : "text-wz-muted hover:bg-wz-surface2 hover:text-wz-fg"
                 }`}
               >
-                <item.icon
-                  className={`mr-3 h-5 w-5 transition-colors ${
-                    isActive ? "text-purple-400" : "text-gray-400 group-hover:text-purple-400"
+                <Icon
+                  className={`h-4 w-4 transition-colors ${
+                    active ? "text-wz-accent" : "text-wz-dim group-hover:text-wz-muted"
                   }`}
                 />
-                {item.name}
-                {isActive && (
-                  <motion.div
-                    layoutId="activeTab"
-                    className="ml-auto h-1.5 w-1.5 rounded-full bg-purple-400 shadow-[0_0_8px_rgba(192,132,252,0.5)]"
-                  />
+                <span>{item.name}</span>
+                {active && (
+                  <span className="ml-auto h-1 w-1 rounded-full bg-wz-accent" />
                 )}
-              </motion.div>
-            </Link>
-          )
-        })}
+              </Link>
+            );
+          })}
+        </div>
+
+        <div className="mb-2 mt-6 px-3 text-[10px] font-medium uppercase tracking-wider text-wz-faint">
+          Resources
+        </div>
+        <div className="space-y-0.5">
+          {META.map((item) => {
+            const Icon = item.icon;
+            return (
+              <Link
+                key={item.name}
+                href={item.href}
+                className="group flex items-center gap-3 rounded-md px-3 py-2 text-[13px] font-medium text-wz-muted transition-colors hover:bg-wz-surface2 hover:text-wz-fg"
+              >
+                <Icon className="h-4 w-4 text-wz-dim group-hover:text-wz-muted" />
+                <span>{item.name}</span>
+              </Link>
+            );
+          })}
+        </div>
       </nav>
 
-      {/* Decorative Element */}
-      <div className="mx-4 my-6">
-        <div className="relative overflow-hidden rounded-lg bg-gradient-to-br from-purple-900/40 to-black/40 p-4">
-          <div className="absolute -right-6 -top-6 h-16 w-16 rounded-full bg-purple-700/20 blur-xl"></div>
-          <div className="absolute -bottom-8 -left-8 h-20 w-20 rounded-full bg-purple-600/10 blur-xl"></div>
-
-          <div className="relative z-10">
-            <h4 className="mb-1 text-sm font-medium">Deploy Faster</h4>
-            <p className="mb-3 text-xs text-gray-400">Upgrade to Solynx Pro for enhanced features</p>
-            <button className="flex w-full items-center justify-center rounded-md bg-gradient-to-r from-purple-700 to-purple-500 py-1.5 text-xs font-medium text-white shadow-lg transition-all hover:shadow-[0_0_15px_rgba(126,34,206,0.3)]">
-              Upgrade Now <ArrowRightIcon className="ml-1 h-3 w-3" />
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* User Section */}
-      <div className="border-t border-white/5 p-4">
-        {isConnected ? (
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-purple-700 to-purple-500">
-              <CommandLineIcon className="h-4 w-4 text-white" />
+      {/* Wallet */}
+      <div className="border-t border-wz-border p-3">
+        {mounted && connected && publicKey ? (
+          <div className="flex items-center gap-2.5 rounded-md border border-wz-border bg-wz-surface2 px-3 py-2">
+            <div className="flex h-7 w-7 items-center justify-center rounded-full bg-wz-accent/15 ring-1 ring-wz-accent/30">
+              <span className="h-1.5 w-1.5 rounded-full bg-wz-accent" />
             </div>
-            <div className="flex-1 overflow-hidden">
-              <p className="truncate text-sm font-medium">{address}</p>
-              <p className="text-xs text-gray-400">Connected</p>
+            <div className="min-w-0 flex-1">
+              <div className="wz-mono truncate text-[12px] font-medium text-wz-fg">
+                {shorten(publicKey.toBase58())}
+              </div>
+              <div className="text-[10px] text-wz-dim">Connected</div>
             </div>
           </div>
         ) : (
-          
-            <WalletMultiButton className="flex w-full items-center justify-center gap-2 rounded-lg border border-purple-700/50 bg-purple-900/20 py-2 text-sm font-medium text-white transition-all hover:bg-purple-900/40"/>
-          
+          mounted && <WalletMultiButton style={{ width: "100%", justifyContent: "center" }} />
         )}
       </div>
 
-      {/* Footer */}
-      <div className="border-t border-white/5 p-4">
-        <div className="flex items-center justify-between">
-          <span className="text-xs text-gray-500">
-            {time.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-          </span>
-          <span className="text-xs text-gray-500">v1.0.0</span>
-        </div>
+      <div className="flex items-center justify-between border-t border-wz-border px-4 py-2.5 text-[10px] text-wz-faint">
+        <span>v1.0.0</span>
+        <span className="wz-mono">webzen.app</span>
       </div>
-    </motion.aside>
-  )
+    </aside>
+  );
 }

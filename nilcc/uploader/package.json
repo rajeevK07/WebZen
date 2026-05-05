@@ -1,0 +1,20 @@
+{
+  "name": "webzen-uploader",
+  "version": "1.0.0",
+  "description": "Uploads static build output to Arweave via Irys and submits the hash to Solana",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "upload": "node upload.js",
+    "submit": "node submit.js"
+  },
+  "dependencies": {
+    "@irys/sdk": "^0.2.6",
+    "@coral-xyz/anchor": "^0.31.0",
+    "@solana/web3.js": "^1.98.0",
+    "bs58": "^6.0.0",
+    "minimist": "^1.2.8",
+    "mime-types": "^2.1.35",
+    "glob": "^10.4.5"
+  }
+}

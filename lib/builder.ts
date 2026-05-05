@@ -23,7 +23,7 @@ export async function buildProject(repoDir: string, repoInfo: RepoInfo): Promise
     }
 
     // Create output directory
-    const outputDir = path.join(os.tmpdir(), `solynx-build-${nanoid()}`); // instead of path.join(repoDir, 'solynx-build')
+    const outputDir = path.join(os.tmpdir(), `webzen-build-${nanoid()}`); // instead of path.join(repoDir, 'webzen-build')
     await fs.copy(repoDir, outputDir, {
       filter: (src: any) => {
         // Exclude node_modules, .git, etc.

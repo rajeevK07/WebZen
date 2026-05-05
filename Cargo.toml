@@ -1,0 +1,13 @@
+[workspace]
+members = [
+    "programs/webzen"
+]
+resolver = "2"
+
+[profile.release]
+overflow-checks = true
+lto = "thin"
+opt-level = "s"
+
+[profile.dev]
+overflow-checks = true

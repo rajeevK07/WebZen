@@ -1,811 +1,512 @@
-"use client"
+"use client";
 
-import { useState, useEffect, useRef } from "react"
-import Link from "next/link"
-import { motion, AnimatePresence } from "framer-motion"
+import { useState, useEffect, useCallback } from "react";
+import Link from "next/link";
+import { motion } from "framer-motion";
 import {
-  ArrowLeft,
-  ArrowRight,
-  ExternalLink,
-  MoreHorizontal,
   Plus,
   RefreshCw,
-  X,
-  ChevronDown,
-  Search,
-  Filter,
+  ExternalLink,
+  Github,
+  Globe,
   Clock,
-  BarChart3,
   Activity,
   CheckCircle2,
-  AlertTriangle,
   XCircle,
+  Loader2,
+  Search,
+  Cpu,
   Shield,
-  Globe,
-  Github,
-  Eye,
-} from "lucide-react"
+  ArrowUpRight,
+} from "lucide-react";
+import { useWallet, useConnection } from "@solana/wallet-adapter-react";
+import dynamic from "next/dynamic";
+import {
+  WebzenClient,
+  ProjectState,
+  getStatusLabel,
+  getDeploymentUrl,
+} from "@/lib/webzen-client";
+import { PublicKey } from "@solana/web3.js";
 
-export default function DashboardPage() {
-  const [selectedDeployment, setSelectedDeployment]: any = useState(null)
-  const [searchQuery, setSearchQuery]: any = useState("")
-  const [filterStatus, setFilterStatus]: any = useState("all")
-  const [sortBy, setSortBy]: any = useState("newest")
-  const [showFilters, setShowFilters]: any = useState(false)
-  const [mousePosition, setMousePosition]: any = useState({ x: 0, y: 0 })
-  const [activeTab, setActiveTab]: any = useState("overview")
+const WalletMultiButton = dynamic(
+  () => import("@solana/wallet-adapter-react-ui").then((m) => m.WalletMultiButton),
+  { ssr: false }
+);
 
-  const chartRef = useRef(null)
+// ─────────────────────────────────────────────────────────────────────────────
+// Types
+// ─────────────────────────────────────────────────────────────────────────────
 
-  useEffect(() => {
-    const handleMouseMove = (e: any) => {
-      setMousePosition({ x: e.clientX, y: e.clientY })
-    }
+interface ProjectRow {
+  publicKey: PublicKey;
+  account: ProjectState;
+}
 
-    window.addEventListener("mousemove", handleMouseMove)
-    return () => window.removeEventListener("mousemove", handleMouseMove)
-  }, [])
+// ─────────────────────────────────────────────────────────────────────────────
+// Helpers
+// ─────────────────────────────────────────────────────────────────────────────
 
-  const deployments = [
-    {
-      id: 1,
-      name: "my-nft-marketplace",
-      status: "success",
-      url: "nft-marketplace.solynx.io",
-      lastDeployed: "2 hours ago",
-      branch: "main",
-      commit: "feat: add marketplace search",
-      buildTime: "45s",
-      memory: "256 MB",
-      storage: "1.2 GB",
-      uptime: "99.9%",
-      region: "Global",
-      framework: "Next.js",
-    },
-    {
-      id: 2,
-      name: "defi-dashboard",
-      status: "success",
-      url: "defi-dashboard.solynx.io",
-      lastDeployed: "1 day ago",
-      branch: "main",
-      commit: "fix: token balance display",
-      buildTime: "38s",
-      memory: "192 MB",
-      storage: "0.9 GB",
-      uptime: "100%",
-      region: "Global",
-      framework: "React",
-    },
-    {
-      id: 3,
-      name: "web3-social",
-      status: "building",
-      url: "web3-social.solynx.io",
-      lastDeployed: "Just now",
-      branch: "develop",
-      commit: "feat: add profile page",
-      buildTime: "In progress",
-      memory: "320 MB",
-      storage: "1.5 GB",
-      uptime: "N/A",
-      region: "Global",
-      framework: "Vue.js",
-    },
-    {
-      id: 4,
-      name: "crypto-wallet",
-      status: "failed",
-      url: "crypto-wallet.solynx.io",
-      lastDeployed: "3 days ago",
-      branch: "feature/new-ui",
-      commit: "refactor: wallet connection",
-      buildTime: "Failed after 28s",
-      memory: "224 MB",
-      storage: "1.1 GB",
-      uptime: "98.7%",
-      region: "Global",
-      framework: "React Native Web",
-    },
-    {
-      id: 5,
-      name: "dao-governance",
-      status: "success",
-      url: "dao-governance.solynx.io",
-      lastDeployed: "5 days ago",
-      branch: "main",
-      commit: "feat: voting mechanism",
-      buildTime: "52s",
-      memory: "288 MB",
-      storage: "1.7 GB",
-      uptime: "99.8%",
-      region: "Global",
-      framework: "Next.js",
-    },
-    {
-      id: 6,
-      name: "token-swap",
-      status: "success",
-      url: "token-swap.solynx.io",
-      lastDeployed: "1 week ago",
-      branch: "main",
-      commit: "perf: optimize swap algorithm",
-      buildTime: "41s",
-      memory: "240 MB",
-      storage: "1.3 GB",
-      uptime: "99.9%",
-      region: "Global",
-      framework: "Svelte",
-    },
-  ]
-
-  const filteredDeployments = deployments
-    .filter((deployment) => {
-      // Filter by search query
-      if (searchQuery && !deployment.name.toLowerCase().includes(searchQuery.toLowerCase())) {
-        return false
-      }
-
-      // Filter by status
-      if (filterStatus !== "all" && deployment.status !== filterStatus) {
-        return false
-      }
-
-      return true
-    })
-    .sort((a, b) => {
-      // Sort by selected option
-      if (sortBy === "newest") {
-        return deployments.indexOf(a) - deployments.indexOf(b) // Using the original order as a proxy for "newest"
-      } else if (sortBy === "oldest") {
-        return deployments.indexOf(b) - deployments.indexOf(a)
-      } else if (sortBy === "name-asc") {
-        return a.name.localeCompare(b.name)
-      } else if (sortBy === "name-desc") {
-        return b.name.localeCompare(a.name)
-      }
-      return 0
-    })
-
-  const getStatusColor = (status: any) => {
-    switch (status) {
-      case "success":
-        return "bg-green-500"
-      case "building":
-        return "bg-yellow-500 animate-pulse"
-      case "failed":
-        return "bg-red-500"
-      default:
-        return "bg-gray-500"
-    }
+function statusPill(status: ProjectState["status"]) {
+  const label = getStatusLabel(status);
+  if (label === "Live") {
+    return (
+      <span className="wz-pill border-wz-accent/35 bg-wz-accent/10 text-wz-accent">
+        <span className="h-1.5 w-1.5 rounded-full bg-wz-accent shadow-[0_0_6px_var(--wz-accent)]" />
+        Live
+      </span>
+    );
   }
-
-  const getStatusIcon = (status: any) => {
-    switch (status) {
-      case "success":
-        return <CheckCircle2 className="w-5 h-5 text-green-500" />
-      case "building":
-        return <Clock className="w-5 h-5 text-yellow-500" />
-      case "failed":
-        return <XCircle className="w-5 h-5 text-red-500" />
-      default:
-        return <AlertTriangle className="w-5 h-5 text-gray-500" />
-    }
+  if (label === "Building") {
+    return (
+      <span className="wz-pill border-amber-500/35 bg-amber-500/10 text-amber-400">
+        <Loader2 className="h-3 w-3 animate-spin" />
+        Building
+      </span>
+    );
   }
+  if (label === "Failed") {
+    return (
+      <span className="wz-pill border-red-500/35 bg-red-500/10 text-red-400">
+        <XCircle className="h-3 w-3" />
+        Failed
+      </span>
+    );
+  }
+  return (
+    <span className="wz-pill border-wz-border bg-wz-surface2 text-wz-dim">
+      <Clock className="h-3 w-3" />
+      Idle
+    </span>
+  );
+}
+
+function formatTs(ts: any): string {
+  try {
+    const ms =
+      typeof ts.toNumber === "function" ? ts.toNumber() * 1000 : Number(ts) * 1000;
+    if (!ms || ms < 0) return "—";
+    const d = new Date(ms);
+    return d.toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return "—";
+  }
+}
+
+function relTime(ts: any): string {
+  try {
+    const ms =
+      typeof ts.toNumber === "function" ? ts.toNumber() * 1000 : Number(ts) * 1000;
+    if (!ms) return "—";
+    const diff = Date.now() - ms;
+    const m = Math.floor(diff / 60000);
+    if (m < 1) return "just now";
+    if (m < 60) return `${m}m ago`;
+    const h = Math.floor(m / 60);
+    if (h < 24) return `${h}h ago`;
+    const d = Math.floor(h / 24);
+    return `${d}d ago`;
+  } catch {
+    return "—";
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Sub-components
+// ─────────────────────────────────────────────────────────────────────────────
+
+function StatCard({
+  label,
+  value,
+  icon: Icon,
+  hint,
+  loading,
+  accent,
+}: {
+  label: string;
+  value: number | string;
+  icon: any;
+  hint?: string;
+  loading?: boolean;
+  accent?: boolean;
+}) {
+  return (
+    <div className="rounded-xl border border-wz-border bg-wz-surface p-5 transition-colors hover:border-wz-borderHover">
+      <div className="flex items-start justify-between">
+        <span className="text-[12px] font-medium uppercase tracking-wider text-wz-dim">
+          {label}
+        </span>
+        <Icon
+          className={`h-4 w-4 ${accent ? "text-wz-accent" : "text-wz-faint"}`}
+        />
+      </div>
+      <div className="mt-3 flex items-baseline gap-2">
+        {loading ? (
+          <Loader2 className="h-6 w-6 animate-spin text-wz-faint" />
+        ) : (
+          <span
+            className={`text-3xl font-semibold tracking-tight ${
+              accent ? "text-wz-accent" : "text-wz-fg"
+            }`}
+          >
+            {value}
+          </span>
+        )}
+      </div>
+      {hint && <div className="mt-1 text-[11px] text-wz-faint">{hint}</div>}
+    </div>
+  );
+}
+
+function ProjectCard({ row }: { row: ProjectRow }) {
+  const acct = row.account;
+  const label = getStatusLabel(acct.status);
+  const irysId = acct.latestIrysHash;
+  const siteUrl = getDeploymentUrl(irysId);
+  const deplCount =
+    typeof acct.deploymentCount?.toNumber === "function"
+      ? acct.deploymentCount.toNumber()
+      : 0;
 
   return (
-    <div className="min-h-screen bg-[#0d0d0d] text-white overflow-hidden">
-      {/* Animated Background */}
-      <div className="fixed inset-0 z-0 opacity-30">
-        <div className="absolute inset-0 bg-[url('/placeholder.svg?height=1080&width=1920')] bg-cover bg-center opacity-10"></div>
-        <div className="absolute inset-0 bg-gradient-to-b from-[#0d0d0d] via-transparent to-[#0d0d0d]"></div>
-        <div className="absolute inset-0">
-          <div className="absolute top-1/4 left-1/4 w-[600px] h-[600px] bg-[#7e22ce] rounded-full filter blur-[150px] opacity-10 animate-pulse"></div>
-          <div className="absolute bottom-1/4 right-1/4 w-[500px] h-[500px] bg-[#a855f7] rounded-full filter blur-[150px] opacity-10 animate-pulse delay-1000"></div>
+    <div className="group relative flex flex-col rounded-xl border border-wz-border bg-wz-surface p-6 transition-colors hover:border-wz-borderHover hover:bg-wz-surface2">
+      {/* Header */}
+      <div className="mb-4 flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <h3 className="truncate text-[15px] font-semibold text-wz-fg">
+              {acct.domainName}
+            </h3>
+          </div>
+          <p className="mt-0.5 truncate text-[12px] text-wz-dim">
+            {acct.projectName}
+          </p>
         </div>
-        <div className="absolute inset-0 backdrop-blur-[100px]"></div>
+        {statusPill(acct.status)}
       </div>
 
-      {/* Mouse follower gradient */}
-      <div
-        className="fixed inset-0 z-0 pointer-events-none"
-        style={{
-          background: `radial-gradient(circle at ${mousePosition.x}px ${mousePosition.y}px, rgba(126, 34, 206, 0.15) 0%, rgba(13, 13, 13, 0) 50%)`,
-        }}
-      ></div>
-
-      <div className="max-w-7xl mx-auto px-4 py-16 relative z-10">
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-12 gap-6">
-          <div>
-            <Link href="/" className="inline-block mb-4">
-              <motion.div
-                whileHover={{ x: -5 }}
-                className="flex items-center gap-2 text-gray-400 hover:text-white transition-colors"
-              >
-                <ArrowLeft className="w-5 h-5" />
-                <span>Back to Home</span>
-              </motion.div>
-            </Link>
-            <h1 className="text-4xl md:text-5xl xl:text-6xl font-bold tracking-tighter">
-              <span className="bg-clip-text text-transparent bg-gradient-to-r from-[#7e22ce] via-[#a855f7] to-[#d8b4fe]">
-                Your Deployments
-              </span>
-            </h1>
-          </div>
-
-          <Link href="/deploy">
-            <motion.button
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.98 }}
-              className="px-6 py-3 bg-gradient-to-r from-[#7e22ce] to-[#a855f7] rounded-xl font-medium flex items-center gap-2 relative overflow-hidden group shadow-[0_0_15px_rgba(126,34,206,0.3)]"
-            >
-              <span className="relative z-10">New Deployment</span>
-              <Plus className="relative z-10 w-5 h-5" />
-              <motion.div className="absolute inset-0 bg-gradient-to-r from-[#a855f7] to-[#7e22ce] opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
-              <motion.div className="absolute inset-0 bg-white opacity-0 group-hover:opacity-20 transition-opacity duration-300" />
-              <motion.div className="absolute -inset-1 bg-gradient-to-r from-[#7e22ce] to-[#a855f7] rounded-xl blur-lg opacity-30 group-hover:opacity-100 transition-opacity duration-300 z-0" />
-            </motion.button>
-          </Link>
+      {/* Meta rows */}
+      <div className="space-y-2.5 text-[13px]">
+        <div className="flex items-center gap-2 text-wz-muted">
+          <Github className="h-3.5 w-3.5 flex-shrink-0 text-wz-dim" />
+          <span className="truncate">
+            {acct.githubRepoUrl?.replace("https://github.com/", "")}
+          </span>
         </div>
-
-        {/* Dashboard Stats */}
-        <motion.div
-          initial={{ opacity: 0, y: 40 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
-          className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-12"
-        >
-          {[
-            { label: "Total Deployments", value: "6", icon: <BarChart3 className="w-6 h-6 text-[#a855f7]" /> },
-            { label: "Active Deployments", value: "5", icon: <Activity className="w-6 h-6 text-[#a855f7]" /> },
-            { label: "Average Build Time", value: "42s", icon: <Clock className="w-6 h-6 text-[#a855f7]" /> },
-            { label: "Total Storage Used", value: "7.7 GB", icon: <Shield className="w-6 h-6 text-[#a855f7]" /> },
-          ].map((stat, index) => (
-            <motion.div
-              key={index}
-              initial={{ opacity: 0, y: 40 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.8, delay: index * 0.1, ease: [0.16, 1, 0.3, 1] }}
-              className="bg-[#1a1a1a]/60 backdrop-blur-xl border border-[#333333] rounded-2xl p-6 group hover:border-[#7e22ce] transition-colors duration-300 relative overflow-hidden"
-            >
-              <div className="absolute -inset-1 bg-gradient-to-r from-[#7e22ce]/30 to-[#a855f7]/30 rounded-2xl blur-lg opacity-0 group-hover:opacity-100 transition-opacity duration-300 z-0" />
-
-              <div className="relative z-10 flex justify-between items-start">
-                <div>
-                  <p className="text-gray-400 mb-1">{stat.label}</p>
-                  <h3 className="text-3xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-[#7e22ce] to-[#a855f7]">
-                    {stat.value}
-                  </h3>
-                </div>
-                <div className="p-3 bg-[#252525] rounded-xl">{stat.icon}</div>
-              </div>
-            </motion.div>
-          ))}
-        </motion.div>
-
-        {/* Search and Filters */}
-        <motion.div
-          initial={{ opacity: 0, y: 40 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.8, delay: 0.4, ease: [0.16, 1, 0.3, 1] }}
-          className="mb-8"
-        >
-          <div className="flex flex-col md:flex-row gap-4 items-start md:items-center justify-between">
-            <div className="relative group/search flex-1 max-w-md">
-              <div className="absolute -inset-0.5 bg-gradient-to-r from-[#7e22ce] to-[#a855f7] rounded-xl blur opacity-30 group-hover/search:opacity-100 transition duration-1000 group-hover/search:duration-200"></div>
-              <div className="relative bg-[#1a1a1a] rounded-xl flex items-center overflow-hidden">
-                <div className="bg-[#252525] p-3 flex items-center justify-center">
-                  <Search className="w-5 h-5 text-gray-400" />
-                </div>
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search deployments..."
-                  className="flex-1 bg-transparent border-0 outline-none p-3 text-gray-300"
-                />
-              </div>
-            </div>
-
-            <div className="flex gap-4 items-center">
-              <button
-                onClick={() => setShowFilters(!showFilters)}
-                className="flex items-center gap-2 px-4 py-3 bg-[#1a1a1a] border border-[#333333] rounded-xl hover:border-[#7e22ce] transition-colors"
-              >
-                <Filter className="w-5 h-5" />
-                <span>Filters</span>
-                <ChevronDown
-                  className={`w-4 h-4 transition-transform duration-300 ${showFilters ? "rotate-180" : ""}`}
-                />
-              </button>
-
-              <div className="relative">
-                <select
-                  value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value)}
-                  className="appearance-none px-4 py-3 bg-[#1a1a1a] border border-[#333333] rounded-xl hover:border-[#7e22ce] transition-colors pr-10 focus:outline-none"
-                >
-                  <option value="newest">Newest</option>
-                  <option value="oldest">Oldest</option>
-                  <option value="name-asc">Name (A-Z)</option>
-                  <option value="name-desc">Name (Z-A)</option>
-                </select>
-                <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 pointer-events-none" />
-              </div>
-            </div>
+        <div className="flex items-center gap-2 text-wz-muted">
+          <Activity className="h-3.5 w-3.5 flex-shrink-0 text-wz-dim" />
+          <span>
+            {deplCount} deployment{deplCount !== 1 ? "s" : ""}
+          </span>
+          <span className="text-wz-faint">·</span>
+          <span className="text-wz-dim">{relTime(acct.updatedAt)}</span>
+        </div>
+        {acct.latestCommit && (
+          <div className="flex items-center gap-2 text-wz-muted">
+            <span className="wz-mono truncate rounded border border-wz-border bg-wz-surface2 px-1.5 py-0.5 text-[11px] text-wz-dim">
+              {acct.latestCommit.slice(0, 12)}
+            </span>
           </div>
-
-          <AnimatePresence>
-            {showFilters && (
-              <motion.div
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: "auto" }}
-                exit={{ opacity: 0, height: 0 }}
-                transition={{ duration: 0.3 }}
-                className="overflow-hidden mt-4"
-              >
-                <div className="bg-[#1a1a1a]/60 backdrop-blur-xl border border-[#333333] rounded-xl p-4">
-                  <div className="flex flex-wrap gap-4">
-                    <div>
-                      <p className="text-sm text-gray-400 mb-2">Status</p>
-                      <div className="flex gap-2">
-                        {[
-                          { value: "all", label: "All" },
-                          { value: "success", label: "Success" },
-                          { value: "building", label: "Building" },
-                          { value: "failed", label: "Failed" },
-                        ].map((status) => (
-                          <button
-                            key={status.value}
-                            onClick={() => setFilterStatus(status.value)}
-                            className={`px-3 py-1.5 rounded-lg text-sm ${
-                              filterStatus === status.value
-                                ? "bg-[#7e22ce] text-white"
-                                : "bg-[#252525] text-gray-300 hover:bg-[#333333]"
-                            } transition-colors`}
-                          >
-                            {status.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </motion.div>
-
-        {/* Deployments Grid */}
-        <motion.div
-          initial={{ opacity: 0, y: 40 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.8, delay: 0.6, ease: [0.16, 1, 0.3, 1] }}
-          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
-        >
-          {filteredDeployments.length > 0 ? (
-            filteredDeployments.map((deployment: any, index: any) => (
-              <motion.div
-                key={deployment.id}
-                initial={{ opacity: 0, y: 40 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.8, delay: 0.6 + index * 0.1, ease: [0.16, 1, 0.3, 1] }}
-                onClick={() => setSelectedDeployment(deployment)}
-                className="bg-[#1a1a1a]/60 backdrop-blur-xl border border-[#333333] rounded-2xl p-6 cursor-pointer hover:border-[#7e22ce] transition-colors group/card relative overflow-hidden"
-              >
-                <div className="absolute -inset-1 bg-gradient-to-r from-[#7e22ce]/30 to-[#a855f7]/30 rounded-2xl blur-lg opacity-0 group-hover/card:opacity-100 transition-opacity duration-500 z-0" />
-                <div className="absolute inset-0 bg-gradient-to-br from-[#7e22ce]/10 to-transparent opacity-0 group-hover/card:opacity-100 transition-opacity duration-500" />
-
-                <div className="relative z-10">
-                  <div className="flex justify-between items-start mb-6">
-                    <div className="flex items-center gap-3">
-                      <div className={`w-3 h-3 ${getStatusColor(deployment.status)} rounded-full`}></div>
-                      <h3 className="font-bold text-xl truncate">{deployment.name}</h3>
-                    </div>
-                    <button className="text-gray-400 hover:text-white transition-colors p-1 hover:bg-[#252525] rounded-lg">
-                      <MoreHorizontal className="w-5 h-5" />
-                    </button>
-                  </div>
-
-                  <div className="space-y-4 mb-6">
-                    <div className="flex items-center gap-2 text-gray-300">
-                      <span className="text-sm">{deployment.url}</span>
-                      <ExternalLink className="w-4 h-4" />
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <p className="text-xs text-gray-400 mb-1">Framework</p>
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm">{deployment.framework}</span>
-                        </div>
-                      </div>
-                      <div>
-                        <p className="text-xs text-gray-400 mb-1">Branch</p>
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm">{deployment.branch}</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <p className="text-xs text-gray-400 mb-1">Build Time</p>
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm">{deployment.buildTime}</span>
-                        </div>
-                      </div>
-                      <div>
-                        <p className="text-xs text-gray-400 mb-1">Last Deployed</p>
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm">{deployment.lastDeployed}</span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex justify-between items-center">
-                    <span className="text-sm text-gray-400 truncate max-w-[70%]">{deployment.commit}</span>
-
-                    <button className="text-gray-400 hover:text-white transition-colors p-1 hover:bg-[#252525] rounded-lg">
-                      <RefreshCw className="w-5 h-5" />
-                    </button>
-                  </div>
-                </div>
-              </motion.div>
-            ))
-          ) : (
-            <div className="col-span-3 bg-[#1a1a1a]/60 backdrop-blur-xl border border-[#333333] rounded-2xl p-12 text-center">
-              <div className="flex flex-col items-center gap-4">
-                <div className="w-16 h-16 rounded-full bg-[#252525] flex items-center justify-center">
-                  <Search className="w-8 h-8 text-gray-400" />
-                </div>
-                <h3 className="text-xl font-medium">No deployments found</h3>
-                <p className="text-gray-400">Try adjusting your search or filters</p>
-              </div>
-            </div>
-          )}
-        </motion.div>
+        )}
       </div>
 
-      <AnimatePresence>
-        {selectedDeployment && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4"
-            onClick={() => setSelectedDeployment(null)}
+      {/* Footer actions */}
+      <div className="mt-auto flex items-center gap-2 pt-5">
+        {siteUrl ? (
+          <a
+            href={siteUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex flex-1 items-center justify-center gap-1.5 rounded-md border border-wz-accent/35 bg-wz-accent/10 py-2 text-[12px] font-medium text-wz-accent transition-colors hover:bg-wz-accent/15"
           >
-            <motion.div
-              initial={{ scale: 0.9, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.9, opacity: 0 }}
-              transition={{ type: "spring", damping: 25, stiffness: 300 }}
-              className="bg-[#1a1a1a]/90 backdrop-blur-xl border border-[#333333] rounded-3xl w-full max-w-4xl overflow-hidden"
-              onClick={(e: any) => e.stopPropagation()}
-            >
-              <div className="flex justify-between items-center p-6 border-b border-[#333333]">
-                <div className="flex items-center gap-3">
-                  <div className={`w-3 h-3 ${getStatusColor(selectedDeployment.status)} rounded-full`}></div>
-                  <h3 className="font-bold text-2xl">{selectedDeployment.name}</h3>
-                </div>
+            Visit site
+            <ExternalLink className="h-3.5 w-3.5" />
+          </a>
+        ) : (
+          <div className="flex flex-1 cursor-not-allowed items-center justify-center gap-1.5 rounded-md border border-wz-border bg-wz-surface2 py-2 text-[12px] text-wz-dim">
+            <Globe className="h-3.5 w-3.5" />
+            {label === "Building" ? "Building…" : "Not deployed"}
+          </div>
+        )}
+        <a
+          href={`https://explorer.solana.com/address/${row.publicKey.toBase58()}?cluster=devnet`}
+          target="_blank"
+          rel="noopener noreferrer"
+          title="View on Solana Explorer"
+          className="flex h-9 w-9 items-center justify-center rounded-md border border-wz-border bg-wz-surface2 text-wz-dim transition-colors hover:border-wz-borderHover hover:text-wz-fg"
+        >
+          <Shield className="h-3.5 w-3.5" />
+        </a>
+        <a
+          href={`https://explorer.solana.com/address/${row.publicKey.toBase58()}?cluster=devnet`}
+          target="_blank"
+          rel="noopener noreferrer"
+          title="Open on chain"
+          className="flex h-9 w-9 items-center justify-center rounded-md border border-wz-border bg-wz-surface2 text-wz-dim transition-colors hover:border-wz-borderHover hover:text-wz-fg"
+        >
+          <ArrowUpRight className="h-3.5 w-3.5" />
+        </a>
+      </div>
+    </div>
+  );
+}
 
-                <button
-                  onClick={() => setSelectedDeployment(null)}
-                  className="text-gray-400 hover:text-white transition-colors p-2 hover:bg-[#252525] rounded-lg"
-                >
-                  <X className="w-5 h-5" />
-                </button>
+// ─────────────────────────────────────────────────────────────────────────────
+// Page
+// ─────────────────────────────────────────────────────────────────────────────
+
+export default function DashboardPage() {
+  const { publicKey } = useWallet();
+  const walletAdapter = useWallet();
+  const { connection } = useConnection();
+
+  const [mounted, setMounted] = useState(false);
+  const [projects, setProjects] = useState<ProjectRow[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
+  const [search, setSearch] = useState("");
+
+  useEffect(() => setMounted(true), []);
+
+  const fetchProjects = useCallback(async () => {
+    if (!publicKey) return;
+    setLoading(true);
+    try {
+      const client = new WebzenClient(connection, walletAdapter as any);
+      const results = await client.fetchUserProjects(publicKey);
+      results.sort((a: any, b: any) => {
+        const aTs =
+          typeof a.account.updatedAt?.toNumber === "function"
+            ? a.account.updatedAt.toNumber()
+            : 0;
+        const bTs =
+          typeof b.account.updatedAt?.toNumber === "function"
+            ? b.account.updatedAt.toNumber()
+            : 0;
+        return bTs - aTs;
+      });
+      setProjects(results as unknown as ProjectRow[]);
+      setLastRefresh(new Date());
+    } catch (err) {
+      console.error("Failed to fetch projects:", err);
+    } finally {
+      setLoading(false);
+    }
+  }, [publicKey, connection, walletAdapter]);
+
+  useEffect(() => {
+    if (!publicKey) {
+      setProjects([]);
+      return;
+    }
+    fetchProjects();
+  }, [publicKey, fetchProjects]);
+
+  useEffect(() => {
+    const hasBuilding = projects.some(
+      (p) => getStatusLabel(p.account.status) === "Building"
+    );
+    if (!hasBuilding) return;
+    const interval = setInterval(fetchProjects, 5000);
+    return () => clearInterval(interval);
+  }, [projects, fetchProjects]);
+
+  const totalDeployments = projects.reduce((s, p) => {
+    try {
+      return (
+        s +
+        (typeof p.account.deploymentCount?.toNumber === "function"
+          ? p.account.deploymentCount.toNumber()
+          : 0)
+      );
+    } catch {
+      return s;
+    }
+  }, 0);
+  const liveCount = projects.filter(
+    (p) => getStatusLabel(p.account.status) === "Live"
+  ).length;
+  const buildingCount = projects.filter(
+    (p) => getStatusLabel(p.account.status) === "Building"
+  ).length;
+
+  const filtered = projects.filter(
+    (p) =>
+      p.account.domainName?.toLowerCase().includes(search.toLowerCase()) ||
+      p.account.projectName?.toLowerCase().includes(search.toLowerCase())
+  );
+
+  return (
+    <div className="min-h-screen bg-wz-bg">
+      {/* Page header */}
+      <div className="border-b border-wz-border bg-wz-surface/40">
+        <div className="mx-auto max-w-7xl px-6 pt-10 pb-8">
+          <div className="flex flex-col items-start justify-between gap-5 md:flex-row md:items-center">
+            <div>
+              <p className="mb-1 text-[12px] font-medium uppercase tracking-wider text-wz-faint">
+                Workspace
+              </p>
+              <h1 className="text-3xl font-semibold tracking-tight text-wz-fg md:text-4xl">
+                Projects
+              </h1>
+              <div className="mt-2 flex items-center gap-3 text-[12px] text-wz-dim">
+                <span>{projects.length} project{projects.length !== 1 ? "s" : ""}</span>
+                {lastRefresh && (
+                  <>
+                    <span className="text-wz-faint">·</span>
+                    <span>Synced {lastRefresh.toLocaleTimeString()}</span>
+                  </>
+                )}
               </div>
+            </div>
 
-              <div className="p-6">
-                <div className="flex border-b border-[#333333] mb-6">
-                  <button
-                    onClick={() => setActiveTab("overview")}
-                    className={`px-6 py-3 font-medium relative ${
-                      activeTab === "overview" ? "text-white" : "text-gray-400 hover:text-white"
-                    }`}
-                  >
-                    Overview
-                    {activeTab === "overview" && (
-                      <motion.div
-                        layoutId="activeTab"
-                        className="absolute bottom-0 left-0 w-full h-0.5 bg-gradient-to-r from-[#7e22ce] to-[#a855f7]"
-                      />
-                    )}
-                  </button>
-                  <button
-                    onClick={() => setActiveTab("logs")}
-                    className={`px-6 py-3 font-medium relative ${
-                      activeTab === "logs" ? "text-white" : "text-gray-400 hover:text-white"
-                    }`}
-                  >
-                    Logs
-                    {activeTab === "logs" && (
-                      <motion.div
-                        layoutId="activeTab"
-                        className="absolute bottom-0 left-0 w-full h-0.5 bg-gradient-to-r from-[#7e22ce] to-[#a855f7]"
-                      />
-                    )}
-                  </button>
-                  <button
-                    onClick={() => setActiveTab("settings")}
-                    className={`px-6 py-3 font-medium relative ${
-                      activeTab === "settings" ? "text-white" : "text-gray-400 hover:text-white"
-                    }`}
-                  >
-                    Settings
-                    {activeTab === "settings" && (
-                      <motion.div
-                        layoutId="activeTab"
-                        className="absolute bottom-0 left-0 w-full h-0.5 bg-gradient-to-r from-[#7e22ce] to-[#a855f7]"
-                      />
-                    )}
-                  </button>
-                </div>
+            <div className="flex items-center gap-2">
+              {mounted && <WalletMultiButton />}
+              <button
+                onClick={fetchProjects}
+                disabled={loading || !publicKey}
+                className="flex h-10 w-10 items-center justify-center rounded-lg border border-wz-border bg-wz-surface2 text-wz-muted transition-colors hover:border-wz-borderHover hover:text-wz-fg disabled:opacity-40"
+                title="Refresh"
+              >
+                <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+              </button>
+              <Link
+                href="/deploy"
+                className="flex h-10 items-center gap-2 rounded-lg bg-wz-fg px-4 text-[13px] font-medium text-wz-bg transition-colors hover:bg-white"
+              >
+                <Plus className="h-4 w-4" />
+                New deployment
+              </Link>
+            </div>
+          </div>
+        </div>
+      </div>
 
-                <AnimatePresence mode="wait">
-                  {activeTab === "overview" && (
-                    <motion.div
-                      key="overview"
-                      initial={{ opacity: 0, y: 20 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -20 }}
-                      transition={{ duration: 0.3 }}
-                      className="space-y-8"
-                    >
-                      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                        <div className="bg-[#252525]/80 backdrop-blur-xl rounded-xl p-4">
-                          <p className="text-xs text-gray-400 mb-1">Status</p>
-                          <div className="flex items-center gap-2">
-                            {getStatusIcon(selectedDeployment.status)}
-                            <span className="capitalize">{selectedDeployment.status}</span>
-                          </div>
-                        </div>
-                        <div className="bg-[#252525]/80 backdrop-blur-xl rounded-xl p-4">
-                          <p className="text-xs text-gray-400 mb-1">URL</p>
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm truncate">{selectedDeployment.url}</span>
-                            <ExternalLink className="w-4 h-4 text-gray-400 flex-shrink-0" />
-                          </div>
-                        </div>
-                        <div className="bg-[#252525]/80 backdrop-blur-xl rounded-xl p-4">
-                          <p className="text-xs text-gray-400 mb-1">Branch</p>
-                          <span>{selectedDeployment.branch}</span>
-                        </div>
-                        <div className="bg-[#252525]/80 backdrop-blur-xl rounded-xl p-4">
-                          <p className="text-xs text-gray-400 mb-1">Last Deployed</p>
-                          <span>{selectedDeployment.lastDeployed}</span>
-                        </div>
-                      </div>
-
-                      <div className="bg-[#252525]/80 backdrop-blur-xl rounded-xl p-6">
-                        <h4 className="text-lg font-medium mb-4">Deployment Stats</h4>
-
-                        <div className="space-y-6">
-                          <div>
-                            <div className="flex justify-between items-center mb-2">
-                              <span className="text-sm text-gray-400">Build Time</span>
-                              <span>{selectedDeployment.buildTime}</span>
-                            </div>
-                            <div className="w-full bg-[#333333] rounded-full h-2.5">
-                              <div
-                                className="bg-gradient-to-r from-[#7e22ce] to-[#a855f7] h-2.5 rounded-full"
-                                style={{ width: selectedDeployment.status === "building" ? "60%" : "100%" }}
-                              ></div>
-                            </div>
-                          </div>
-
-                          <div className="grid grid-cols-2 gap-6">
-                            <div>
-                              <p className="text-sm text-gray-400 mb-2">Memory Usage</p>
-                              <div className="flex items-center gap-2">
-                                <div className="w-full bg-[#333333] rounded-full h-2">
-                                  <div
-                                    className="bg-gradient-to-r from-[#7e22ce] to-[#a855f7] h-2 rounded-full"
-                                    style={{ width: "65%" }}
-                                  ></div>
-                                </div>
-                                <span className="text-sm whitespace-nowrap">{selectedDeployment.memory}</span>
-                              </div>
-                            </div>
-                            <div>
-                              <p className="text-sm text-gray-400 mb-2">Storage</p>
-                              <div className="flex items-center gap-2">
-                                <div className="w-full bg-[#333333] rounded-full h-2">
-                                  <div
-                                    className="bg-gradient-to-r from-[#7e22ce] to-[#a855f7] h-2 rounded-full"
-                                    style={{ width: "70%" }}
-                                  ></div>
-                                </div>
-                                <span className="text-sm whitespace-nowrap">{selectedDeployment.storage}</span>
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="bg-[#252525]/80 backdrop-blur-xl rounded-xl p-6">
-                        <h4 className="text-lg font-medium mb-4">Deployment Details</h4>
-
-                        <div className="grid grid-cols-2 gap-6">
-                          <div>
-                            <p className="text-sm text-gray-400 mb-1">Framework</p>
-                            <div className="flex items-center gap-2">
-                              <span>{selectedDeployment.framework}</span>
-                            </div>
-                          </div>
-                          <div>
-                            <p className="text-sm text-gray-400 mb-1">Region</p>
-                            <div className="flex items-center gap-2">
-                              <Globe className="w-4 h-4 text-[#a855f7]" />
-                              <span>{selectedDeployment.region}</span>
-                            </div>
-                          </div>
-                          <div>
-                            <p className="text-sm text-gray-400 mb-1">Uptime</p>
-                            <div className="flex items-center gap-2">
-                              <Activity className="w-4 h-4 text-[#a855f7]" />
-                              <span>{selectedDeployment.uptime}</span>
-                            </div>
-                          </div>
-                          <div>
-                            <p className="text-sm text-gray-400 mb-1">Repository</p>
-                            <div className="flex items-center gap-2">
-                              <Github className="w-4 h-4 text-[#a855f7]" />
-                              <span className="truncate">github.com/username/{selectedDeployment.name}</span>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    </motion.div>
-                  )}
-
-                  {activeTab === "logs" && (
-                    <motion.div
-                      key="logs"
-                      initial={{ opacity: 0, y: 20 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -20 }}
-                      transition={{ duration: 0.3 }}
-                    >
-                      <div className="bg-[#252525]/80 backdrop-blur-xl rounded-xl p-4 mb-4">
-                        <div className="flex justify-between items-center mb-4">
-                          <h4 className="font-medium">Deployment Logs</h4>
-                          <div className="flex gap-2">
-                            <button className="p-1.5 bg-[#1a1a1a] rounded-lg text-gray-400 hover:text-white transition-colors">
-                              <RefreshCw className="w-4 h-4" />
-                            </button>
-                            <button className="p-1.5 bg-[#1a1a1a] rounded-lg text-gray-400 hover:text-white transition-colors">
-                              <ChevronDown className="w-4 h-4" />
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className="bg-[#1a1a1a] rounded-lg p-4 font-mono text-sm h-64 overflow-auto">
-                          <div className="text-green-500">● Build started</div>
-                          <div className="text-gray-400">$ npm install</div>
-                          <div className="text-gray-400">added 1232 packages in 24s</div>
-                          <div className="text-gray-400">$ npm run build</div>
-                          <div className="text-gray-400">{">"} build</div>
-                          <div className="text-gray-400">{">"} next build</div>
-                          <div className="text-gray-400">info - Loaded env from .env</div>
-                          <div className="text-gray-400">info - Linting and checking validity of types</div>
-                          <div className="text-gray-400">info - Creating an optimized production build</div>
-                          <div className="text-gray-400">info - Compiled successfully</div>
-                          <div className="text-gray-400">info - Collecting page data</div>
-                          <div className="text-gray-400">info - Generating static pages (8/8)</div>
-                          <div className="text-gray-400">info - Finalizing page optimization</div>
-                          <div className="text-green-500">● Build completed</div>
-                          <div className="text-gray-400">$ npm run start</div>
-                          <div className="text-gray-400">{">"} start</div>
-                          <div className="text-gray-400">{">"} next start</div>
-                          <div className="text-gray-400">
-                            ready - started server on 0.0.0.0:3000, url: http://localhost:3000
-                          </div>
-                          <div className="text-green-500">● Deployment complete</div>
-                        </div>
-                      </div>
-                    </motion.div>
-                  )}
-
-                  {activeTab === "settings" && (
-                    <motion.div
-                      key="settings"
-                      initial={{ opacity: 0, y: 20 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -20 }}
-                      transition={{ duration: 0.3 }}
-                      className="space-y-6"
-                    >
-                      <div className="bg-[#252525]/80 backdrop-blur-xl rounded-xl p-6">
-                        <h4 className="text-lg font-medium mb-4">Domain Settings</h4>
-
-                        <div className="space-y-4">
-                          <div className="flex items-center justify-between p-3 bg-[#1a1a1a] rounded-lg border border-[#333333]">
-                            <div className="flex items-center gap-3">
-                              <Globe className="w-5 h-5 text-[#a855f7]" />
-                              <span>{selectedDeployment.url}</span>
-                            </div>
-                            <div className="flex items-center gap-2">
-                              <span className="text-xs px-2 py-0.5 bg-green-500/20 text-green-500 rounded-full">
-                                Active
-                              </span>
-                              <button className="p-1.5 bg-[#252525] rounded-lg text-gray-400 hover:text-white transition-colors">
-                                <ExternalLink className="w-4 h-4" />
-                              </button>
-                            </div>
-                          </div>
-
-                          <button className="text-[#a855f7] hover:text-[#7e22ce] transition-colors text-sm flex items-center gap-1">
-                            <Plus className="w-4 h-4" />
-                            <span>Add Custom Domain</span>
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="bg-[#252525]/80 backdrop-blur-xl rounded-xl p-6">
-                        <h4 className="text-lg font-medium mb-4">Environment Variables</h4>
-
-                        <div className="space-y-4">
-                          <div className="flex items-center justify-between p-3 bg-[#1a1a1a] rounded-lg border border-[#333333]">
-                            <div>
-                              <span className="text-sm font-medium">API_KEY</span>
-                              <div className="text-xs text-gray-400">••••••••••••••••</div>
-                            </div>
-                            <button className="p-1.5 bg-[#252525] rounded-lg text-gray-400 hover:text-white transition-colors">
-                              <Eye className="w-4 h-4" />
-                            </button>
-                          </div>
-
-                          <div className="flex items-center justify-between p-3 bg-[#1a1a1a] rounded-lg border border-[#333333]">
-                            <div>
-                              <span className="text-sm font-medium">DATABASE_URL</span>
-                              <div className="text-xs text-gray-400">••••••••••••••••</div>
-                            </div>
-                            <button className="p-1.5 bg-[#252525] rounded-lg text-gray-400 hover:text-white transition-colors">
-                              <Eye className="w-4 h-4" />
-                            </button>
-                          </div>
-
-                          <button className="text-[#a855f7] hover:text-[#7e22ce] transition-colors text-sm flex items-center gap-1">
-                            <Plus className="w-4 h-4" />
-                            <span>Add Environment Variable</span>
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="bg-[#252525]/80 backdrop-blur-xl rounded-xl p-6">
-                        <h4 className="text-lg font-medium mb-4">Danger Zone</h4>
-
-                        <div className="space-y-4">
-                          <button className="w-full p-3 bg-red-500/10 text-red-500 border border-red-500/20 rounded-lg hover:bg-red-500/20 transition-colors text-sm font-medium">
-                            Delete Deployment
-                          </button>
-                        </div>
-                      </div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </div>
-
-              <div className="flex justify-end gap-4 p-6 border-t border-[#333333]">
-                <button className="px-5 py-2.5 bg-[#252525] rounded-xl text-gray-300 hover:bg-[#333333] transition-colors">
-                  View Logs
-                </button>
-
-                <button className="px-5 py-2.5 bg-gradient-to-r from-[#7e22ce] to-[#a855f7] rounded-xl flex items-center gap-2 group relative overflow-hidden">
-                  <span className="relative z-10">Visit Site</span>
-                  <ArrowRight className="w-4 h-4 relative z-10 group-hover:translate-x-1 transition-transform" />
-                  <motion.div className="absolute inset-0 bg-gradient-to-r from-[#a855f7] to-[#7e22ce] opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
-                  <motion.div className="absolute inset-0 bg-white opacity-0 group-hover:opacity-20 transition-opacity duration-300" />
-                </button>
-              </div>
-            </motion.div>
+      <div className="mx-auto max-w-7xl px-6 py-10">
+        {/* Stats */}
+        {publicKey && (
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.4 }}
+            className="mb-8 grid grid-cols-2 gap-4 md:grid-cols-4"
+          >
+            <StatCard
+              label="Projects"
+              value={projects.length}
+              icon={Globe}
+              loading={loading && projects.length === 0}
+            />
+            <StatCard
+              label="Live"
+              value={liveCount}
+              icon={CheckCircle2}
+              loading={loading && projects.length === 0}
+              accent
+            />
+            <StatCard
+              label="Total deploys"
+              value={totalDeployments}
+              icon={Activity}
+              loading={loading && projects.length === 0}
+            />
+            <StatCard
+              label="Building"
+              value={buildingCount}
+              icon={Cpu}
+              loading={loading && projects.length === 0}
+              hint={buildingCount ? "TEE running" : undefined}
+            />
           </motion.div>
         )}
-      </AnimatePresence>
+
+        {/* Toolbar */}
+        {publicKey && projects.length > 0 && (
+          <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="relative w-full sm:max-w-xs">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-wz-faint" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search projects…"
+                className="wz-input h-10 w-full pl-9 pr-3 text-[13px]"
+              />
+            </div>
+            <div className="hidden items-center gap-1.5 text-[12px] text-wz-faint sm:flex">
+              <span className="h-1.5 w-1.5 rounded-full bg-wz-accent shadow-[0_0_6px_var(--wz-accent)]" />
+              Auto-refresh while building
+            </div>
+          </div>
+        )}
+
+        {/* Not connected */}
+        {!publicKey && (
+          <div className="rounded-xl border border-wz-border bg-wz-surface p-16 text-center">
+            <div className="mx-auto mb-5 flex h-12 w-12 items-center justify-center rounded-lg border border-wz-border bg-wz-surface2">
+              <Shield className="h-5 w-5 text-wz-dim" />
+            </div>
+            <h2 className="text-xl font-semibold text-wz-fg">
+              Connect your wallet
+            </h2>
+            <p className="mx-auto mt-2 max-w-sm text-[14px] text-wz-muted">
+              Sign in with a Solana wallet to view your on-chain projects and
+              deployment history.
+            </p>
+            <div className="mt-6 inline-flex">
+              {mounted && <WalletMultiButton />}
+            </div>
+          </div>
+        )}
+
+        {/* Loading */}
+        {publicKey && loading && projects.length === 0 && (
+          <div className="flex items-center justify-center gap-3 py-20 text-wz-dim">
+            <Loader2 className="h-5 w-5 animate-spin" />
+            <span className="text-[14px]">Fetching on-chain data…</span>
+          </div>
+        )}
+
+        {/* Empty */}
+        {publicKey && !loading && projects.length === 0 && (
+          <div className="rounded-xl border border-wz-border bg-wz-surface p-16 text-center">
+            <div className="mx-auto mb-5 flex h-12 w-12 items-center justify-center rounded-lg border border-wz-border bg-wz-surface2">
+              <Globe className="h-5 w-5 text-wz-dim" />
+            </div>
+            <h2 className="text-xl font-semibold text-wz-fg">No projects yet</h2>
+            <p className="mx-auto mt-2 max-w-sm text-[14px] text-wz-muted">
+              Deploy your first project to see it here. The on-chain record
+              will be linked to your wallet.
+            </p>
+            <Link
+              href="/deploy"
+              className="mt-6 inline-flex h-10 items-center gap-2 rounded-lg bg-wz-fg px-4 text-[13px] font-medium text-wz-bg transition-colors hover:bg-white"
+            >
+              <Plus className="h-4 w-4" />
+              Deploy first project
+            </Link>
+          </div>
+        )}
+
+        {/* Grid */}
+        {filtered.length > 0 && (
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.4 }}
+            className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3"
+          >
+            {filtered.map((row) => (
+              <ProjectCard key={row.publicKey.toBase58()} row={row} />
+            ))}
+          </motion.div>
+        )}
+      </div>
     </div>
-  )
+  );
 }

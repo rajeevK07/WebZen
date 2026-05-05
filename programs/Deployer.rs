@@ -3,7 +3,7 @@ use anchor_lang::prelude::*;
 declare_id!("11111111111111111111111111111112");
 
 #[program]
-pub mod solynx_deployer {
+pub mod webzen_deployer {
     use super::*;
 
     /// Creates a new deployment record for a user

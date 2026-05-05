@@ -1,67 +1,39 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  darkMode: ["class"],
-  content: [
-    "./pages/**/*.{js,ts,jsx,tsx,mdx}",
-    "./components/**/*.{js,ts,jsx,tsx,mdx}",
-    "./app/**/*.{js,ts,jsx,tsx,mdx}",
-    "*.{js,ts,jsx,tsx,mdx}",
-    "app/**/*.{ts,tsx}",
-    "components/**/*.{ts,tsx}",
+  // Ensure wallet-adapter packages are properly transpiled and share the same React instance
+  transpilePackages: [
+    "@solana/wallet-adapter-react",
+    "@solana/wallet-adapter-react-ui",
+    "@solana/wallet-adapter-base",
+    "@solana/wallet-adapter-wallets",
   ],
-  theme: {
-    extend: {
-      colors: {
-        border: "hsl(var(--border))",
-        input: "hsl(var(--input))",
-        ring: "hsl(var(--ring))",
-        background: "hsl(var(--background))",
-        foreground: "hsl(var(--foreground))",
-        primary: {
-          DEFAULT: "hsl(var(--primary))",
-          foreground: "hsl(var(--primary-foreground))",
-          hover: "#a855f7"
-        },
-        secondary: {
-          DEFAULT: "hsl(var(--secondary))",
-          foreground: "hsl(var(--secondary-foreground))",
-        },
-        destructive: {
-          DEFAULT: "hsl(var(--destructive))",
-          foreground: "hsl(var(--destructive-foreground))",
-        },
-        muted: {
-          DEFAULT: "hsl(var(--muted))",
-          foreground: "hsl(var(--muted-foreground))",
-        },
-        accent: {
-          DEFAULT: "hsl(var(--accent))",
-          foreground: "hsl(var(--accent-foreground))",
-        },
-        popover: {
-          DEFAULT: "hsl(var(--popover))",
-          foreground: "hsl(var(--popover-foreground))",
-        },
-        card: {
-          DEFAULT: "hsl(var(--card))",
-          foreground: "hsl(var(--card-foreground))",
-        },
-      },
-      borderRadius: {
-        lg: "var(--radius)",
-        md: "calc(var(--radius) - 2px)",
-        sm: "calc(var(--radius) - 4px)",
-      },
-      animation: {
-        "pulse-slow": "pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite",
-      },
-      fontFamily: {
-        sans: ["var(--font-space-grotesk)", "system-ui", "sans-serif"],
-      },
-    },
+
+  webpack: (config, { isServer }) => {
+    if (isServer) {
+      // Only externalize heavy native/crypto libs that don't use React hooks.
+      // Do NOT externalize wallet-adapter-react or wallet-adapter-react-ui —
+      // they rely on React hooks and must share the bundled React instance.
+      config.externals = [
+        ...(Array.isArray(config.externals) ? config.externals : []),
+        "@coral-xyz/anchor",
+        "@solana/web3.js",
+        "@solana/spl-token",
+      ];
+    }
+
+    // Required for Solana/crypto packages in browser
+    config.resolve = config.resolve || {};
+    config.resolve.fallback = {
+      ...config.resolve.fallback,
+      fs: false,
+      path: false,
+      os: false,
+      crypto: false,
+    };
+
+    return config;
   },
-  plugins: [require("tailwindcss-animate")],
 };
 
 export default nextConfig;

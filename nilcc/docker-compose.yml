@@ -1,0 +1,70 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Solynx nilCC Docker Compose Workload Spec
+#
+# This is the Docker Compose file submitted to the Nillion nilCC API as the
+# "workload definition". nilCC uses this to provision a confidential VM
+# (with AMD SEV-SNP attestation) and run the container.
+#
+# All sensitive values (GITHUB_PAT, IRYS key, backend signer) are passed
+# via nilCC's `sealed_env` API field — they are hardware-encrypted and
+# never appear in this file or in any logs.
+# ─────────────────────────────────────────────────────────────────────────────
+
+version: '3.8'
+
+services:
+  solynx-builder:
+    # Pulled from GitHub Container Registry — pin to a specific digest
+    # for reproducibility (nilCC's attestation will verify this measurement)
+    image: ghcr.io/solynx/builder:sha-${GIT_SHA:-latest}
+
+    # Container resource limits (adjust based on project complexity)
+    mem_limit: 4g
+    cpus: "2.0"
+
+    # Environment — non-sensitive values passed here
+    # Sensitive values (IRYS key, GitHub PAT, signer key) come from sealed_env
+    environment:
+      - GITHUB_REPO_URL=${GITHUB_REPO_URL}
+      - BRANCH=${BRANCH:-main}
+      - COMMIT_HASH=${COMMIT_HASH}
+      - DOMAIN_NAME=${DOMAIN_NAME}
+      - PROJECT_PUBKEY=${PROJECT_PUBKEY}
+      - OWNER_PUBKEY=${OWNER_PUBKEY}
+      - TRIGGER_TX=${TRIGGER_TX}
+      - DEPLOYMENT_NONCE=${DEPLOYMENT_NONCE}
+      - NODE_ENV=production
+
+    # No ports exposed — the builder is a one-shot job, not a server
+    # Results are written back on-chain, not via HTTP
+
+    # No volume mounts — all I/O is ephemeral inside the TEE
+    # This ensures no data persists after the build completes
+
+    restart: "no"
+
+    # Healthcheck to detect stuck builds
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/build-started"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+    # Resource limits for security (prevent resource exhaustion attacks)
+    ulimits:
+      nproc: 1024
+      nofile:
+        soft: 65536
+        hard: 65536
+
+    # Security hardening
+    read_only: false     # Build needs write access to /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID

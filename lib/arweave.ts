@@ -31,7 +31,7 @@ export async function deployToArweave(
     const fileTransactions: Record<string, string> = {};
     const defaultTags = [
       { name: 'Content-Type', value: 'application/x.arweave-manifest+json' },
-      { name: 'App-Name', value: 'Solynx' },
+      { name: 'App-Name', value: 'Webzen' },
       ...tags
     ];
 
@@ -143,12 +143,12 @@ async function getAllFiles(dir: string): Promise<string[]> {
  *
  * @param buildDir - The directory to upload (e.g., your static site build output)
  * @param walletJwk - The Arweave wallet JWK object
- * @param driveName - Name for the new ArDrive drive (default: 'Solynx-Drive')
+ * @param driveName - Name for the new ArDrive drive (default: 'Webzen-Drive')
  */
 export async function deployToArweaveWithArDrive(
   buildDir: string,
   walletJwk: any,
-  driveName: string = 'Solynx-Drive'
+  driveName: string = 'Webzen-Drive'
 ): Promise<ArweaveDeploymentResult> {
   try {
     // 1. Create an Arweave instance (already done at the top)
@@ -223,13 +223,13 @@ export async function deployToArweaveWithArDrive(
  *
  * @param buildDir - The directory to upload (e.g., your static site build output)
  * @param walletJwk - The Arweave wallet JWK object
- * @param driveName - Name for the new ArDrive drive (default: 'Solynx-Drive')
+ * @param driveName - Name for the new ArDrive drive (default: 'Webzen-Drive')
  * @returns An object with the rootFolderId and a map of all folder IDs
  */
 export const uploadToArweave = async (
   buildDir: string,
   walletJwk: any,
-  driveName: string = 'Solynx-Drive'
+  driveName: string = 'Webzen-Drive'
 ): Promise<ArweaveDeploymentResult>=> {
   const arweave = Arweave.init({
     host: 'ar-io.net',

@@ -2,68 +2,214 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * WebZen design tokens
+ * Monochrome canvas + a single restrained emerald accent.
+ * Inspired by Linear / Vercel / Resend — surfaces stay quiet so data and
+ * status colors do the talking.
+ */
 :root {
-  --foreground-rgb: 255, 255, 255;
-  --background-start-rgb: 13, 13, 13;
-  --background-end-rgb: 13, 13, 13;
+  /* Surfaces */
+  --wz-bg:           #08090B;   /* page background */
+  --wz-surface:      #0E0F11;   /* primary cards */
+  --wz-surface-2:    #131418;   /* elevated cards */
+  --wz-surface-3:    #1A1C20;   /* hovered / inset */
+
+  /* Lines */
+  --wz-border:       #1E2025;
+  --wz-border-hover: #2A2D33;
+  --wz-border-strong:#3A3E46;
+
+  /* Type */
+  --wz-fg:           #F5F6F7;
+  --wz-fg-muted:     #A1A4AB;
+  --wz-fg-dim:       #6B6F77;
+  --wz-fg-faint:     #4A4E55;
+
+  /* Brand accent — emerald (live, deployed, go) */
+  --wz-accent:       #10B981;
+  --wz-accent-hover: #34D399;
+  --wz-accent-soft:  rgba(16, 185, 129, 0.12);
+  --wz-accent-line:  rgba(16, 185, 129, 0.28);
+
+  /* Semantic */
+  --wz-warn:         #F59E0B;
+  --wz-error:        #EF4444;
+  --wz-info:         #60A5FA;
+
+  /* shadcn/sidebar compatibility */
+  --sidebar-ring: 152 60% 47%;
+
+  /* Selection */
+  --wz-selection-bg: rgba(16, 185, 129, 0.25);
 }
 
-body {
-  color: rgb(var(--foreground-rgb));
-  background: linear-gradient(to bottom, rgba(var(--background-end-rgb), 0.5), rgba(var(--background-start-rgb), 0.5)) rgb(var(--background-start-rgb));
+.dark {
+  --sidebar-ring: 152 60% 47%;
 }
+
+* {
+  border-color: var(--wz-border);
+}
+
+html, body {
+  background: var(--wz-bg);
+  color: var(--wz-fg);
+  font-feature-settings: "cv11", "ss01", "ss03";
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+::selection {
+  background: var(--wz-selection-bg);
+  color: var(--wz-fg);
+}
+
+/* Subtle grid texture for the background */
+.wz-grid {
+  background-image:
+    linear-gradient(to right, rgba(255,255,255,0.025) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255,255,255,0.025) 1px, transparent 1px);
+  background-size: 56px 56px;
+  background-position: -1px -1px;
+  mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, black 30%, transparent 80%);
+}
+
+/* Hairline divider that fades on the edges */
+.wz-divider {
+  height: 1px;
+  background: linear-gradient(to right, transparent, var(--wz-border-hover), transparent);
+}
+
+/* Reusable card */
+.wz-card {
+  background: var(--wz-surface);
+  border: 1px solid var(--wz-border);
+  border-radius: 12px;
+  transition: border-color 200ms ease, background-color 200ms ease;
+}
+.wz-card:hover {
+  border-color: var(--wz-border-hover);
+}
+
+/* Buttons */
+.wz-btn-primary {
+  background: var(--wz-fg);
+  color: var(--wz-bg);
+  border-radius: 8px;
+  font-weight: 500;
+  transition: background-color 150ms ease, transform 150ms ease;
+}
+.wz-btn-primary:hover { background: #FFFFFF; }
+.wz-btn-primary:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.wz-btn-secondary {
+  background: var(--wz-surface-2);
+  color: var(--wz-fg);
+  border: 1px solid var(--wz-border);
+  border-radius: 8px;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+.wz-btn-secondary:hover {
+  border-color: var(--wz-border-hover);
+  background: var(--wz-surface-3);
+}
+
+.wz-btn-accent {
+  background: var(--wz-accent);
+  color: #04130D;
+  border-radius: 8px;
+  font-weight: 500;
+  transition: background-color 150ms ease;
+}
+.wz-btn-accent:hover { background: var(--wz-accent-hover); }
+
+/* Inputs */
+.wz-input {
+  background: var(--wz-surface-2);
+  border: 1px solid var(--wz-border);
+  border-radius: 8px;
+  color: var(--wz-fg);
+  outline: none;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+.wz-input:hover  { border-color: var(--wz-border-hover); }
+.wz-input:focus  { border-color: var(--wz-accent); background: var(--wz-surface-3); }
+.wz-input::placeholder { color: var(--wz-fg-faint); }
+
+/* Status pill */
+.wz-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  border: 1px solid;
+}
+
+/* Mono used for tx hashes, commit ids, etc. */
+.wz-mono {
+  font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+  font-feature-settings: "zero", "ss01";
+}
+
+/* Slow ambient glow for hero accent */
+@keyframes wz-pulse {
+  0%, 100% { opacity: 0.35; }
+  50%      { opacity: 0.55; }
+}
+.wz-glow {
+  animation: wz-pulse 6s ease-in-out infinite;
+}
+
+/* Tight scrollbars for terminal panes */
+.wz-scroll::-webkit-scrollbar      { width: 8px; height: 8px; }
+.wz-scroll::-webkit-scrollbar-track { background: transparent; }
+.wz-scroll::-webkit-scrollbar-thumb { background: var(--wz-border-hover); border-radius: 8px; }
+.wz-scroll::-webkit-scrollbar-thumb:hover { background: var(--wz-border-strong); }
+
+/* Solana wallet adapter overrides — match our minimal theme */
+.wallet-adapter-button {
+  background: var(--wz-surface-2) !important;
+  color: var(--wz-fg) !important;
+  border: 1px solid var(--wz-border) !important;
+  border-radius: 8px !important;
+  font-weight: 500 !important;
+  font-family: inherit !important;
+  height: 40px !important;
+  padding: 0 14px !important;
+  font-size: 13px !important;
+  transition: border-color 150ms ease, background-color 150ms ease !important;
+}
+.wallet-adapter-button:not([disabled]):hover {
+  background: var(--wz-surface-3) !important;
+  border-color: var(--wz-border-hover) !important;
+}
+.wallet-adapter-button-trigger {
+  background: var(--wz-fg) !important;
+  color: var(--wz-bg) !important;
+  border-color: var(--wz-fg) !important;
+}
+.wallet-adapter-button-trigger:not([disabled]):hover {
+  background: #FFFFFF !important;
+  border-color: #FFFFFF !important;
+}
+.wallet-adapter-modal-wrapper {
+  background: var(--wz-surface) !important;
+  border: 1px solid var(--wz-border) !important;
+}
+.wallet-adapter-modal-title { color: var(--wz-fg) !important; }
 
 @layer utilities {
-  .text-balance {
-    text-wrap: balance;
-  }
-
-  .transform-style-3d {
-    transform-style: preserve-3d;
-  }
-
-  .translate-z-16 {
-    transform: translateZ(16px);
-  }
+  .text-balance { text-wrap: balance; }
+  .text-pretty  { text-wrap: pretty; }
 }
 
-/* Remove underlines from all text elements */
-a, u {
-  text-decoration: none;
-}
-
-@keyframes float {
-  0% {
-    transform: translateY(0px) translateX(0px);
-  }
-  25% {
-    transform: translateY(-10px) translateX(10px);
-  }
-  50% {
-    transform: translateY(0px) translateX(20px);
-  }
-  75% {
-    transform: translateY(10px) translateX(10px);
-  }
-  100% {
-    transform: translateY(0px) translateX(0px);
-  }
-}
+a { text-decoration: none; }
 
 @layer base {
-  :root {
-   
-    --sidebar-ring: 217.2 91.2% 59.8%;
-  }
-  .dark {
-    
-    --sidebar-ring: 217.2 91.2% 59.8%;
-  }
-}
-
-@layer base {
-
-  body {
-    @apply bg-background text-foreground;
-  }
+  body { @apply bg-background text-foreground; }
 }

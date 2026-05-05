@@ -1,472 +1,700 @@
-'use client';
+"use client";
 
-import { useState, useEffect, useRef } from "react"
-import Link from "next/link"
-import { useRouter } from "next/navigation"
-import { motion, AnimatePresence } from "framer-motion"
-import { ArrowLeft, Github, Loader2, ChevronDown, Check, X, ExternalLink, Code, Terminal, Server } from "lucide-react"
-import { toast } from "react-hot-toast"
+import { useState, useEffect, useRef } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { motion, AnimatePresence } from "framer-motion";
+import {
+  Github,
+  Loader2,
+  ChevronDown,
+  Check,
+  Server,
+  Code,
+  Terminal,
+  Globe,
+  GitBranch,
+  CheckCircle2,
+  XCircle,
+  ExternalLink,
+  Cpu,
+  Shield,
+  FlaskConical,
+  Zap,
+  Database,
+  Rocket,
+} from "lucide-react";
+import { toast } from "react-hot-toast";
+import { useWallet, useConnection } from "@solana/wallet-adapter-react";
+import dynamic from "next/dynamic";
+import { WebzenClient, deriveProjectPda } from "@/lib/webzen-client";
+
+const WalletMultiButton = dynamic(
+  () => import("@solana/wallet-adapter-react-ui").then((m) => m.WalletMultiButton),
+  { ssr: false }
+);
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Types
+// ─────────────────────────────────────────────────────────────────────────────
+
+type BuildPhase = "idle" | "paying" | "building" | "done" | "failed";
+
+interface LogLine {
+  id: number;
+  text: string;
+  type: "info" | "success" | "error" | "warn";
+}
+
+const BUILD_STEPS = [
+  { id: "confirm",  label: "Settle on Solana", icon: Zap },
+  { id: "tee",      label: "Provision nilCC TEE", icon: Cpu },
+  { id: "build",    label: "Build", icon: Code },
+  { id: "upload",   label: "Pin via Irys", icon: Database },
+  { id: "finalize", label: "Finalize", icon: Check },
+];
+
+function stepIndexFromLog(log: string): number {
+  if (log.includes("On-chain payment confirmed")) return 1;
+  if (log.includes("nilCC TEE") || log.includes("workload created") || log.includes("attestation"))
+    return 2;
+  if (log.includes("npm") || log.includes("Build") || log.includes("cloning") || log.includes("Cloning"))
+    return 3;
+  if (log.includes("Uploading") || log.includes("Irys") || log.includes("Arweave") || log.includes("manifest"))
+    return 4;
+  if (log.includes("Deployment complete") || log.includes("live at")) return 5;
+  return -1;
+}
+
+function logType(text: string): LogLine["type"] {
+  if (text.includes("❌") || text.includes("ERROR") || /\berror\b/i.test(text)) return "error";
+  if (text.includes("✅") || text.includes("complete") || text.includes("live at")) return "success";
+  if (text.includes("⚠️") || text.includes("WARNING")) return "warn";
+  return "info";
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Component
+// ─────────────────────────────────────────────────────────────────────────────
 
 export default function DeployPage() {
-  const router = useRouter()
-  const [repoUrl, setRepoUrl] = useState("")
-  const [isDeploying, setIsDeploying] = useState(false)
-  const [deploymentStep, setDeploymentStep] = useState(0)
-  const [selectedConfig, setSelectedConfig] = useState("production")
-  const [mousePosition, setMousePosition] = useState({ x: 0, y: 0 })
-  const [showAdvanced, setShowAdvanced] = useState(false)
-  const [arweaveKeyFile, setArweaveKeyFile] = useState<File | null>(null)
-  const [deployError, setDeployError] = useState<string | null>(null)
-  const [deployResult, setDeployResult] = useState<any>(null)
-  const fileInputRef = useRef<HTMLInputElement>(null)
+  const router = useRouter();
+  const { publicKey } = useWallet();
+  const walletAdapter = useWallet();
+  const { connection } = useConnection();
 
-  const deploymentSteps = [
-    "Initializing deployment",
-    "Cloning repository",
-    "Installing dependencies",
-    "Building project",
-    "Optimizing assets",
-    "Deploying to network",
-    "Configuring CDN",
-    "Finalizing deployment",
-  ]
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+
+  // Form state
+  const [domainName, setDomainName] = useState("");
+  const [repoUrl, setRepoUrl] = useState("");
+  const [branch, setBranch] = useState("main");
+  const [commitHash, setCommitHash] = useState("");
+  const [selectedConfig, setSelectedConfig] = useState("production");
+  const [showAdvanced, setShowAdvanced] = useState(false);
+
+  // Build state
+  const [buildPhase, setBuildPhase] = useState<BuildPhase>("idle");
+  const [buildLogs, setBuildLogs] = useState<LogLine[]>([]);
+  const [currentStep, setCurrentStep] = useState(0);
+  const [deployedIrysId, setDeployedIrysId] = useState("");
+  const [deployError, setDeployError] = useState<string | null>(null);
+
+  const logsEndRef = useRef<HTMLDivElement>(null);
+  const logCounter = useRef(0);
 
   useEffect(() => {
-    const handleMouseMove = (e: any) => {
-      setMousePosition({ x: e.clientX, y: e.clientY })
-    }
-    window.addEventListener("mousemove", handleMouseMove)
-    return () => window.removeEventListener("mousemove", handleMouseMove)
-  }, [])
+    logsEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [buildLogs]);
 
-  const handleArweaveKeyChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      setArweaveKeyFile(e.target.files[0])
-    }
-  }
+  const addLog = (text: string) => {
+    logCounter.current += 1;
+    const type = logType(text);
+    setBuildLogs((prev) => [...prev, { id: logCounter.current, text, type }]);
+    const step = stepIndexFromLog(text);
+    if (step > 0) setCurrentStep(step);
+  };
+
+  // ─────────────────────────────────────────────────────────────────────
+  // Deploy handler
+  // ─────────────────────────────────────────────────────────────────────
 
   const handleDeploy = async () => {
-    if (!repoUrl || !arweaveKeyFile) {
-      setDeployError("Please provide both a repo URL and Arweave wallet file.")
-      return
-    }
-    setIsDeploying(true)
-    setDeployError(null)
-    setDeployResult(null)
-    setDeploymentStep(0)
+    if (!publicKey) return toast.error("Connect your wallet first");
+    if (!domainName.trim()) return toast.error("Domain name is required");
+    if (!domainName.endsWith(".sol")) return toast.error("Domain must end in .sol");
+    if (!repoUrl.trim()) return toast.error("GitHub repository URL is required");
+
+    setBuildPhase("paying");
+    setDeployError(null);
+    setBuildLogs([]);
+    setCurrentStep(0);
 
     try {
-      // Simulate step progress
-      const steps = deploymentSteps.length
-      let step = 0
-      const stepInterval = setInterval(() => {
-        setDeploymentStep((prev) => (prev < steps - 1 ? prev + 1 : prev))
-      }, 1200)
+      addLog(`[${new Date().toISOString()}] 🚀 Initializing WebZen deployment…`);
 
-      // Prepare FormData
-      const formData = new FormData()
-      formData.append("repoUrl", repoUrl)
-      formData.append("arweaveKeyFile", arweaveKeyFile)
+      const client = new WebzenClient(connection, walletAdapter as any);
+      const [projectPda] = await deriveProjectPda(publicKey, domainName);
 
-      // Call the API
-      const res = await fetch("/api/deploy", {
-        method: "POST",
-        body: formData,
-      })
-      clearInterval(stepInterval)
-      setDeploymentStep(steps - 1)
+      addLog(`[${new Date().toISOString()}] 🔍 Checking project registry on-chain…`);
+      const projectState = await client.fetchProject(projectPda);
 
-      const data = await res.json()
-      if (data.success) {
-        setDeployResult(data.arweave)
-        setIsDeploying(false)
-        toast.success("Deployment successful!")
-        setTimeout(() => {
-          router.push("/dashboard")
-        }, 1500)
+      if (!projectState) {
+        addLog(`[${new Date().toISOString()}] 📝 Registering new project: ${domainName}…`);
+        try {
+          await client.initializeProject({
+            domainName,
+            githubRepoUrl: repoUrl,
+            projectName: domainName.replace(".sol", ""),
+            branch,
+          });
+          addLog(`[${new Date().toISOString()}] ✅ Project registered on-chain`);
+          toast.success("Project registered on-chain");
+        } catch (initErr: any) {
+          if (
+            !initErr?.message?.includes("already in use") &&
+            !initErr?.message?.includes("custom program error: 0x0")
+          ) {
+            throw initErr;
+          }
+          addLog(`[${new Date().toISOString()}] ✅ Project already registered, continuing…`);
+        }
       } else {
-        setDeployError(data.error || "Deployment failed")
-        setIsDeploying(false)
-        toast.error(data.error || "Deployment failed")
+        addLog(`[${new Date().toISOString()}] ✅ Existing project found on-chain`);
+      }
+
+      addLog(`[${new Date().toISOString()}] 💳 Requesting wallet signature for 5 USDC…`);
+      const finalCommit = commitHash.trim() || "HEAD";
+
+      const txSig = await client.payForDeployment({ projectPda, commitHash: finalCommit });
+      addLog(`[${new Date().toISOString()}] ✅ Payment confirmed → tx: ${txSig.slice(0, 20)}…`);
+      setCurrentStep(1);
+      toast.success("Payment confirmed — build starting");
+
+      setBuildPhase("building");
+      addLog(`[${new Date().toISOString()}] 🔐 Connecting to Nillion nilCC TEE…`);
+
+      const response = await fetch("/api/deploy", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          txSignature: txSig,
+          projectPda: projectPda.toBase58(),
+          ownerPubkey: publicKey.toBase58(),
+          domainName,
+          githubRepoUrl: repoUrl,
+          branch,
+          commitHash: finalCommit,
+        }),
+      });
+
+      if (!response.ok || !response.body) {
+        throw new Error("Failed to connect to build service");
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const messages = buffer.split("\n\n");
+        buffer = messages.pop() ?? "";
+
+        for (const msg of messages) {
+          if (!msg.trim()) continue;
+          const eventMatch = msg.match(/^event: (.+)$/m);
+          const dataMatch = msg.match(/^data: (.+)$/m);
+          if (!eventMatch || !dataMatch) continue;
+
+          const event = eventMatch[1].trim();
+          let data: string;
+          try {
+            data = JSON.parse(dataMatch[1]);
+          } catch {
+            data = dataMatch[1];
+          }
+
+          if (event === "log") {
+            addLog(data);
+          } else if (event === "complete") {
+            setDeployedIrysId(data);
+            setBuildPhase("done");
+            setCurrentStep(5);
+            addLog(`[${new Date().toISOString()}] 🎉 Deployment complete`);
+            toast.success("Site is live on Arweave — redirecting…");
+            setTimeout(() => router.push("/dashboard"), 3000);
+            return;
+          } else if (event === "error") {
+            throw new Error(data);
+          }
+        }
       }
     } catch (err: any) {
-      setDeployError(err.message || "Deployment failed")
-      setIsDeploying(false)
-      toast.error(err.message || "Deployment failed")
+      console.error(err);
+      const msg = err.message || "Deployment failed";
+      setDeployError(msg);
+      setBuildPhase("failed");
+      addLog(`[${new Date().toISOString()}] ❌ ${msg}`);
+      toast.error("Deployment failed — see logs");
     }
-  }
+  };
+
+  const isBuilding = buildPhase === "paying" || buildPhase === "building";
+
+  // ─────────────────────────────────────────────────────────────────────
+  // Render
+  // ─────────────────────────────────────────────────────────────────────
 
   return (
-    <div className="min-h-screen bg-[#0d0d0d] text-white overflow-hidden">
-      {/* Animated Background */}
-      <div className="fixed inset-0 z-0 opacity-30">
-        <div className="absolute inset-0 bg-[url('/placeholder.svg?height=1080&width=1920')] bg-cover bg-center opacity-10"></div>
-        <div className="absolute inset-0 bg-gradient-to-b from-[#0d0d0d] via-transparent to-[#0d0d0d]"></div>
-        <div className="absolute inset-0">
-          <div className="absolute top-0 left-0 w-full h-full bg-[#0d0d0d]">
-            <div className="absolute top-1/4 left-1/4 w-[600px] h-[600px] bg-[#7e22ce] rounded-full filter blur-[150px] opacity-10 animate-pulse"></div>
-            <div className="absolute bottom-1/4 right-1/4 w-[500px] h-[500px] bg-[#a855f7] rounded-full filter blur-[150px] opacity-10 animate-pulse delay-1000"></div>
+    <div className="min-h-screen bg-wz-bg">
+      {/* Page header */}
+      <div className="border-b border-wz-border bg-wz-surface/40">
+        <div className="mx-auto max-w-5xl px-6 pt-10 pb-8">
+          <div className="flex flex-col items-start justify-between gap-5 md:flex-row md:items-center">
+            <div>
+              <p className="mb-1 text-[12px] font-medium uppercase tracking-wider text-wz-faint">
+                Workspace
+              </p>
+              <h1 className="text-3xl font-semibold tracking-tight md:text-4xl">
+                New deployment
+              </h1>
+              <p className="mt-2 max-w-xl text-[14px] leading-relaxed text-wz-muted">
+                Build inside a Nillion nilCC TEE, pin to Arweave through Irys,
+                and record the result on Solana — all in a single transaction.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Link
+                href="/test-nilcc"
+                className="flex h-10 items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/8 px-3 text-[13px] font-medium text-amber-400 transition-colors hover:border-amber-500/50 hover:bg-amber-500/12"
+              >
+                <FlaskConical className="h-3.5 w-3.5" />
+                nilCC Lab
+              </Link>
+              {mounted && <WalletMultiButton />}
+            </div>
           </div>
         </div>
-        <div className="absolute inset-0 backdrop-blur-[100px]"></div>
       </div>
 
-      {/* Mouse follower gradient */}
-      <div
-        className="fixed inset-0 z-0 pointer-events-none"
-        style={{
-          background: `radial-gradient(circle at ${mousePosition.x}px ${mousePosition.y}px, rgba(126, 34, 206, 0.15) 0%, rgba(13, 13, 13, 0) 50%)`,
-        }}
-      ></div>
-
-      <div className="max-w-5xl mx-auto px-4 py-16 relative z-10">
-        <Link href="/" className="inline-block mb-12">
-          <motion.div
-            whileHover={{ x: -5 }}
-            className="flex items-center gap-2 text-gray-400 hover:text-white transition-colors"
-          >
-            <ArrowLeft className="w-5 h-5" />
-            <span>Back to Home</span>
-          </motion.div>
-        </Link>
-
+      <div className="mx-auto max-w-5xl px-6 py-10 space-y-6">
+        {/* Form card */}
         <motion.div
-          initial={{ opacity: 0, y: 40 }}
+          initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
-          className="bg-[#1a1a1a]/60 backdrop-blur-xl border border-[#333333] rounded-3xl p-10 md:p-16 relative overflow-hidden group"
+          transition={{ duration: 0.4 }}
+          className="overflow-hidden rounded-xl border border-wz-border bg-wz-surface"
         >
-          <div className="absolute -inset-1 bg-gradient-to-r from-[#7e22ce]/30 to-[#a855f7]/30 rounded-3xl blur-lg opacity-0 group-hover:opacity-100 transition-opacity duration-500 z-0" />
+          <div className="border-b border-wz-border px-7 py-5">
+            <h2 className="text-[15px] font-semibold">Project</h2>
+            <p className="mt-0.5 text-[12px] text-wz-dim">
+              Bind a .sol domain to a public GitHub repository.
+            </p>
+          </div>
 
-          <div className="relative z-10">
-            <motion.h1
-              initial={{ opacity: 0, y: 40 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.8, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
-              className="text-4xl md:text-5xl xl:text-6xl font-bold mb-6 tracking-tighter"
-            >
-              <span className="bg-clip-text text-transparent bg-gradient-to-r from-[#7e22ce] via-[#a855f7] to-[#d8b4fe]">
-                Deploy Your Project
-              </span>
-            </motion.h1>
+          <div className="space-y-6 p-7">
+            {/* Domain + Repo */}
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+              <div>
+                <label className="mb-1.5 block text-[12px] font-medium text-wz-muted">
+                  Solana domain
+                </label>
+                <div className="wz-input flex items-center overflow-hidden">
+                  <div className="flex h-11 w-11 flex-shrink-0 items-center justify-center border-r border-wz-border bg-wz-surface3 text-wz-dim">
+                    <Globe className="h-4 w-4" />
+                  </div>
+                  <input
+                    type="text"
+                    value={domainName}
+                    onChange={(e) => setDomainName(e.target.value)}
+                    placeholder="myapp.sol"
+                    disabled={isBuilding}
+                    className="h-11 w-full bg-transparent px-3 text-[14px] outline-none disabled:opacity-50"
+                  />
+                </div>
+                <p className="mt-1.5 text-[11px] text-wz-faint">
+                  Bonfida SNS · must end in <span className="wz-mono">.sol</span>
+                </p>
+              </div>
 
-            <motion.p
-              initial={{ opacity: 0, y: 40 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.8, delay: 0.2, ease: [0.16, 1, 0.3, 1] }}
-              className="text-xl md:text-2xl text-gray-300 mb-12"
-            >
-              Enter your GitHub repository URL and Arweave wallet to start the deployment process.
-            </motion.p>
-
-            <motion.div
-              initial={{ opacity: 0, y: 40 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.8, delay: 0.3, ease: [0.16, 1, 0.3, 1] }}
-              className="space-y-10"
-            >
-              <div className="relative group/input">
-                <div className="absolute -inset-0.5 bg-gradient-to-r from-[#7e22ce] to-[#a855f7] rounded-xl blur opacity-70 group-hover/input:opacity-100 transition duration-1000 group-hover/input:duration-200 animate-pulse"></div>
-                <div className="relative bg-[#1a1a1a] rounded-xl flex items-center overflow-hidden">
-                  <div className="bg-[#252525] p-5 flex items-center justify-center">
-                    <Github className="w-7 h-7 text-[#a855f7]" />
+              <div>
+                <label className="mb-1.5 block text-[12px] font-medium text-wz-muted">
+                  GitHub repository
+                </label>
+                <div className="wz-input flex items-center overflow-hidden">
+                  <div className="flex h-11 w-11 flex-shrink-0 items-center justify-center border-r border-wz-border bg-wz-surface3 text-wz-dim">
+                    <Github className="h-4 w-4" />
                   </div>
                   <input
                     type="text"
                     value={repoUrl}
                     onChange={(e) => setRepoUrl(e.target.value)}
-                    placeholder="https://github.com/username/repo"
-                    className="flex-1 bg-transparent border-0 outline-none p-5 text-xl"
+                    placeholder="https://github.com/user/repo"
+                    disabled={isBuilding}
+                    className="h-11 w-full bg-transparent px-3 text-[14px] outline-none disabled:opacity-50"
                   />
                 </div>
+                <p className="mt-1.5 text-[11px] text-wz-faint">
+                  Public repos only during beta
+                </p>
               </div>
+            </div>
 
-              <div>
-                <label className="block text-sm font-medium text-gray-300 mb-2">
-                  Arweave Wallet Key File
-                </label>
-                <input
-                  type="file"
-                  accept=".json,application/json"
-                  ref={fileInputRef}
-                  onChange={handleArweaveKeyChange}
-                  className="block w-full text-gray-300 bg-[#1a1a1a] border border-[#333333] rounded-lg p-3 focus:border-[#7e22ce] outline-none"
-                />
-                {arweaveKeyFile && (
-                  <span className="text-green-400 text-xs mt-1 block">
-                    Wallet loaded: {arweaveKeyFile.name}
-                  </span>
-                )}
-              </div>
-
-              <div className="space-y-6">
-                <div className="flex justify-between items-center">
-                  <h3 className="text-xl font-medium text-white">Configuration Options</h3>
-                  <button
-                    onClick={() => setShowAdvanced(!showAdvanced)}
-                    className="flex items-center gap-2 text-gray-400 hover:text-white transition-colors"
-                  >
-                    Advanced Options
-                    <ChevronDown
-                      className={`w-5 h-5 transition-transform duration-300 ${showAdvanced ? "rotate-180" : ""}`}
-                    />
-                  </button>
+            {/* Environment */}
+            <div className="border-t border-wz-border pt-6">
+              <div className="mb-3 flex items-center justify-between">
+                <div>
+                  <h3 className="text-[14px] font-semibold">Environment</h3>
+                  <p className="mt-0.5 text-[12px] text-wz-dim">
+                    Selected build profile
+                  </p>
                 </div>
+                <button
+                  onClick={() => setShowAdvanced(!showAdvanced)}
+                  className="flex items-center gap-1.5 text-[12px] text-wz-muted transition-colors hover:text-wz-fg"
+                >
+                  Advanced
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 transition-transform ${
+                      showAdvanced ? "rotate-180" : ""
+                    }`}
+                  />
+                </button>
+              </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  {[
-                    { id: "production", label: "Production", icon: <Server className="w-5 h-5" /> },
-                    { id: "preview", label: "Preview", icon: <Code className="w-5 h-5" /> },
-                    { id: "development", label: "Development", icon: <Terminal className="w-5 h-5" /> },
-                  ].map((config) => (
-                    <div
-                      key={config.id}
-                      onClick={() => setSelectedConfig(config.id)}
-                      className={`bg-[#252525]/80 backdrop-blur-xl rounded-xl p-5 border-2 transition-all duration-300 cursor-pointer group/config relative overflow-hidden ${
-                        selectedConfig === config.id
-                          ? "border-[#7e22ce] shadow-[0_0_15px_rgba(126,34,206,0.3)]"
-                          : "border-[#333333] hover:border-[#7e22ce]/50"
-                      }`}
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                {[
+                  { id: "production",  label: "Production",  icon: Server,   hint: "main branch" },
+                  { id: "preview",     label: "Preview",     icon: Code,     hint: "pre-release" },
+                  { id: "development", label: "Development", icon: Terminal, hint: "feature branch" },
+                ].map((cfg) => {
+                  const Icon = cfg.icon;
+                  const active = selectedConfig === cfg.id;
+                  return (
+                    <button
+                      key={cfg.id}
+                      onClick={() => !isBuilding && setSelectedConfig(cfg.id)}
+                      disabled={isBuilding}
+                      className={`flex items-start gap-3 rounded-lg border p-3 text-left transition-colors ${
+                        active
+                          ? "border-wz-accent/40 bg-wz-accent/8"
+                          : "border-wz-border bg-wz-surface2 hover:border-wz-borderHover"
+                      } ${isBuilding ? "opacity-50" : ""}`}
                     >
                       <div
-                        className={`absolute inset-0 bg-gradient-to-br from-[#7e22ce]/10 to-transparent opacity-0 ${
-                          selectedConfig === config.id ? "opacity-100" : "group-hover/config:opacity-50"
-                        } transition-opacity duration-300`}
-                      />
-
-                      <div className="flex items-center gap-4">
+                        className={`flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md border ${
+                          active
+                            ? "border-wz-accent/40 text-wz-accent"
+                            : "border-wz-border text-wz-dim"
+                        }`}
+                      >
+                        <Icon className="h-3.5 w-3.5" />
+                      </div>
+                      <div className="min-w-0">
                         <div
-                          className={`w-10 h-10 rounded-lg flex items-center justify-center ${
-                            selectedConfig === config.id ? "bg-[#7e22ce]/20" : "bg-[#333333]"
-                          } transition-colors duration-300`}
+                          className={`text-[13px] font-medium ${
+                            active ? "text-wz-fg" : "text-wz-muted"
+                          }`}
                         >
-                          {config.icon}
+                          {cfg.label}
                         </div>
-                        <span className="font-medium text-lg">{config.label}</span>
-                        <div className="ml-auto">
-                          <div
-                            className={`w-6 h-6 rounded-full border-2 flex items-center justify-center ${
-                              selectedConfig === config.id ? "border-[#7e22ce] bg-[#7e22ce]/20" : "border-[#333333]"
-                            } transition-colors duration-300`}
-                          >
-                            {selectedConfig === config.id && <Check className="w-4 h-4 text-[#a855f7]" />}
-                          </div>
+                        <div className="mt-0.5 text-[11px] text-wz-faint">
+                          {cfg.hint}
                         </div>
                       </div>
-                    </div>
-                  ))}
-                </div>
-
-                <AnimatePresence>
-                  {showAdvanced && (
-                    <motion.div
-                      initial={{ opacity: 0, height: 0 }}
-                      animate={{ opacity: 1, height: "auto" }}
-                      exit={{ opacity: 0, height: 0 }}
-                      transition={{ duration: 0.3 }}
-                      className="overflow-hidden"
-                    >
-                      <div className="space-y-6 pt-4">
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                          <div className="bg-[#252525]/80 backdrop-blur-xl rounded-xl p-5 border border-[#333333]">
-                            <h4 className="font-medium mb-3">Framework Preset</h4>
-                            <select className="w-full bg-[#1a1a1a] border border-[#333333] rounded-lg p-3 text-gray-300 focus:border-[#7e22ce] outline-none">
-                              <option>Next.js</option>
-                              <option>React</option>
-                              <option>Vue</option>
-                              <option>Angular</option>
-                              <option>Svelte</option>
-                            </select>
-                          </div>
-
-                          <div className="bg-[#252525]/80 backdrop-blur-xl rounded-xl p-5 border border-[#333333]">
-                            <h4 className="font-medium mb-3">Node.js Version</h4>
-                            <select className="w-full bg-[#1a1a1a] border border-[#333333] rounded-lg p-3 text-gray-300 focus:border-[#7e22ce] outline-none">
-                              <option>18.x (Default)</option>
-                              <option>16.x</option>
-                              <option>14.x</option>
-                              <option>20.x</option>
-                            </select>
-                          </div>
-
-                          <div className="bg-[#252525]/80 backdrop-blur-xl rounded-xl p-5 border border-[#333333]">
-                            <h4 className="font-medium mb-3">Build Command</h4>
-                            <input
-                              type="text"
-                              placeholder="npm run build"
-                              className="w-full bg-[#1a1a1a] border border-[#333333] rounded-lg p-3 text-gray-300 focus:border-[#7e22ce] outline-none"
-                            />
-                          </div>
-
-                          <div className="bg-[#252525]/80 backdrop-blur-xl rounded-xl p-5 border border-[#333333]">
-                            <h4 className="font-medium mb-3">Output Directory</h4>
-                            <input
-                              type="text"
-                              placeholder="dist"
-                              className="w-full bg-[#1a1a1a] border border-[#333333] rounded-lg p-3 text-gray-300 focus:border-[#7e22ce] outline-none"
-                            />
-                          </div>
-                        </div>
-
-                        <div className="bg-[#252525]/80 backdrop-blur-xl rounded-xl p-5 border border-[#333333]">
-                          <h4 className="font-medium mb-3">Environment Variables</h4>
-                          <div className="space-y-3">
-                            <div className="flex gap-3">
-                              <input
-                                type="text"
-                                placeholder="KEY"
-                                className="flex-1 bg-[#1a1a1a] border border-[#333333] rounded-lg p-3 text-gray-300 focus:border-[#7e22ce] outline-none"
-                              />
-                              <input
-                                type="text"
-                                placeholder="VALUE"
-                                className="flex-1 bg-[#1a1a1a] border border-[#333333] rounded-lg p-3 text-gray-300 focus:border-[#7e22ce] outline-none"
-                              />
-                              <button className="bg-[#1a1a1a] border border-[#333333] rounded-lg p-3 text-gray-300 hover:border-[#7e22ce] hover:text-white transition-colors">
-                                <X className="w-5 h-5" />
-                              </button>
-                            </div>
-                            <button className="text-[#a855f7] hover:text-[#7e22ce] transition-colors text-sm flex items-center gap-1">
-                              <span>+ Add Environment Variable</span>
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
+                      {active && (
+                        <Check className="ml-auto h-3.5 w-3.5 flex-shrink-0 text-wz-accent" />
+                      )}
+                    </button>
+                  );
+                })}
               </div>
 
-              <motion.button
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.98 }}
-                onClick={handleDeploy}
-                disabled={!repoUrl || !arweaveKeyFile || isDeploying}
-                className={`w-full py-5 rounded-xl font-medium text-xl flex items-center justify-center gap-3 ${
-                  !repoUrl || !arweaveKeyFile
-                    ? "bg-[#333333] text-gray-500 cursor-not-allowed"
-                    : "bg-gradient-to-r from-[#7e22ce] to-[#a855f7] text-white"
-                } relative overflow-hidden group`}
-              >
-                {isDeploying ? (
-                  <>
-                    <Loader2 className="w-6 h-6 animate-spin" />
-                    <span>{deploymentSteps[deploymentStep]}...</span>
-                  </>
-                ) : (
-                  <>
-                    <span className="relative z-10">Deploy Now</span>
-                    <motion.div className="absolute inset-0 bg-white opacity-0 group-hover:opacity-20 transition-opacity duration-300" />
-                    <motion.div className="absolute -inset-1 bg-gradient-to-r from-[#7e22ce] to-[#a855f7] rounded-xl blur-lg opacity-0 group-hover:opacity-70 transition-opacity duration-300 z-0" />
-                  </>
+              <AnimatePresence>
+                {showAdvanced && (
+                  <motion.div
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: "auto" }}
+                    exit={{ opacity: 0, height: 0 }}
+                    transition={{ duration: 0.25 }}
+                    className="overflow-hidden"
+                  >
+                    <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
+                      <div>
+                        <label className="mb-1.5 flex items-center gap-1.5 text-[12px] font-medium text-wz-muted">
+                          <GitBranch className="h-3.5 w-3.5" /> Git branch
+                        </label>
+                        <input
+                          type="text"
+                          value={branch}
+                          onChange={(e) => setBranch(e.target.value)}
+                          placeholder="main"
+                          disabled={isBuilding}
+                          className="wz-input h-10 w-full px-3 text-[13px] disabled:opacity-50"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1.5 flex items-center gap-1.5 text-[12px] font-medium text-wz-muted">
+                          <Code className="h-3.5 w-3.5" /> Commit hash
+                        </label>
+                        <input
+                          type="text"
+                          value={commitHash}
+                          onChange={(e) => setCommitHash(e.target.value)}
+                          placeholder="HEAD"
+                          disabled={isBuilding}
+                          className="wz-input h-10 w-full px-3 text-[13px] wz-mono disabled:opacity-50"
+                        />
+                      </div>
+                    </div>
+                  </motion.div>
                 )}
-              </motion.button>
-              {deployError && <div className="text-red-500 mt-4">{deployError}</div>}
-              {deployResult && (
-                <div className="mt-4">
-                  {deployResult.success ? (
-                    <div className="space-y-2">
-                      <div className="text-green-400">
-                        Deployment successful! Your site is available at:{" "}
-                        <a href={deployResult.url} target="_blank" rel="noopener noreferrer" className="underline">
-                          {deployResult.url}
-                        </a>
-                      </div>
-                      <div className="text-sm text-gray-400">
-                        Note: It may take a few minutes for the site to be fully accessible as the transaction is confirmed on the Arweave network.
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="space-y-2">
-                      <div className="text-yellow-400">
-                        Partial deployment completed. Files are being confirmed on the Arweave network:
-                      </div>
-                      <div className="space-y-1">
-                        {deployResult.fileUrls?.map((file: any) => (
-                          <div key={file.path} className="text-sm">
-                            <span className="text-gray-400">{file.path}: </span>
-                            <a href={file.url} target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline">
-                              {file.url}
-                            </a>
-                            <span className="text-gray-500 ml-2">(May take a few minutes to be accessible)</span>
-                          </div>
-                        ))}
-                      </div>
-                      <div className="text-sm text-gray-400 mt-2">
-                        You can check the transaction status at:{" "}
-                        <a 
-                          href={`https://viewblock.io/arweave/tx/${deployResult.transactionId}`} 
-                          target="_blank" 
-                          rel="noopener noreferrer" 
-                          className="text-blue-400 hover:underline"
-                        >
-                          ViewBlock
-                        </a>
-                      </div>
-                    </div>
-                  )}
+              </AnimatePresence>
+            </div>
+
+            {/* Cost summary + CTA */}
+            <div className="border-t border-wz-border pt-6">
+              <div className="mb-4 flex items-center justify-between rounded-lg border border-wz-border bg-wz-surface2 px-4 py-3">
+                <div>
+                  <div className="text-[12px] text-wz-dim">Deployment cost</div>
+                  <div className="mt-0.5 text-[15px] font-semibold">
+                    5 USDC <span className="text-wz-dim">on Solana</span>
+                  </div>
                 </div>
-              )}
-            </motion.div>
-          </div>
-        </motion.div>
+                <div className="text-right">
+                  <div className="text-[11px] text-wz-faint">Includes</div>
+                  <div className="mt-0.5 text-[12px] text-wz-muted">
+                    nilCC compute · Irys pin · on-chain record
+                  </div>
+                </div>
+              </div>
 
-        <motion.div
-          initial={{ opacity: 0, y: 40 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.8, delay: 0.5, ease: [0.16, 1, 0.3, 1] }}
-          className="mt-12 bg-[#1a1a1a]/60 backdrop-blur-xl border border-[#333333] rounded-2xl p-8 relative overflow-hidden group"
-        >
-          <div className="absolute -inset-1 bg-gradient-to-r from-[#7e22ce]/30 to-[#a855f7]/30 rounded-2xl blur-lg opacity-0 group-hover:opacity-100 transition-opacity duration-500 z-0" />
-
-          <div className="relative z-10">
-            <h3 className="text-2xl font-bold mb-6 bg-clip-text text-transparent bg-gradient-to-r from-[#7e22ce] to-[#a855f7]">
-              Recent Deployments
-            </h3>
-
-            <div className="space-y-4">
-              {[
-                {
-                  name: "my-nft-marketplace",
-                  status: "success",
-                  time: "2 hours ago",
-                  url: "nft-marketplace.solynx.io",
-                },
-                { name: "defi-dashboard", status: "success", time: "1 day ago", url: "defi-dashboard.solynx.io" },
-                { name: "web3-social", status: "building", time: "Just now", url: "web3-social.solynx.io" },
-              ].map((deployment, index) => (
-                <div
-                  key={index}
-                  className="flex items-center justify-between p-5 bg-[#252525]/80 backdrop-blur-xl rounded-xl border border-[#333333] hover:border-[#7e22ce]/50 transition-colors duration-300 group/deployment relative overflow-hidden"
+              {!publicKey ? (
+                <button
+                  disabled
+                  className="flex h-12 w-full cursor-not-allowed items-center justify-center gap-2 rounded-lg border border-wz-border bg-wz-surface2 text-[14px] font-medium text-wz-dim"
                 >
-                  <div className="absolute inset-0 bg-gradient-to-br from-[#7e22ce]/10 to-transparent opacity-0 group-hover/deployment:opacity-100 transition-opacity duration-300" />
-
-                  <div className="relative z-10 flex items-center gap-4">
-                    <div
-                      className={`w-3 h-3 rounded-full ${
-                        deployment.status === "success"
-                          ? "bg-green-500"
-                          : deployment.status === "building"
-                            ? "bg-yellow-500 animate-pulse"
-                            : "bg-red-500"
-                      }`}
-                    ></div>
-                    <span className="font-medium text-lg">{deployment.name}</span>
-                  </div>
-
-                  <div className="relative z-10 flex items-center gap-6">
-                    <div className="flex items-center gap-2 text-gray-400 text-sm">
-                      <span>{deployment.url}</span>
-                      <ExternalLink className="w-4 h-4" />
-                    </div>
-                    <span className="text-gray-400 text-sm">{deployment.time}</span>
-                  </div>
-                </div>
-              ))}
+                  Connect wallet to deploy
+                </button>
+              ) : (
+                <button
+                  onClick={handleDeploy}
+                  disabled={isBuilding || !domainName || !repoUrl}
+                  className={`flex h-12 w-full items-center justify-center gap-2 rounded-lg text-[14px] font-medium transition-colors ${
+                    isBuilding || !domainName || !repoUrl
+                      ? "cursor-not-allowed border border-wz-border bg-wz-surface2 text-wz-dim"
+                      : buildPhase === "done"
+                      ? "bg-wz-accent text-[#04130D] hover:bg-wz-accentHover"
+                      : "bg-wz-fg text-wz-bg hover:bg-white"
+                  }`}
+                >
+                  {isBuilding ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <span>
+                        {buildPhase === "paying"
+                          ? "Awaiting wallet signature…"
+                          : "Building in nilCC TEE…"}
+                      </span>
+                    </>
+                  ) : buildPhase === "done" ? (
+                    <>
+                      <CheckCircle2 className="h-4 w-4" />
+                      <span>Deployed</span>
+                    </>
+                  ) : buildPhase === "failed" ? (
+                    <>
+                      <XCircle className="h-4 w-4" />
+                      <span>Retry deployment</span>
+                    </>
+                  ) : (
+                    <>
+                      <Rocket className="h-4 w-4" />
+                      <span>Deploy &amp; pay 5 USDC</span>
+                    </>
+                  )}
+                </button>
+              )}
+              <p className="mt-3 flex items-center justify-center gap-1.5 text-center text-[11px] text-wz-faint">
+                <Shield className="h-3 w-3" />
+                Built inside Nillion nilCC · pinned to Arweave via Irys
+              </p>
             </div>
           </div>
         </motion.div>
+
+        {/* ── Build progress + terminal ───────────────────────────── */}
+        <AnimatePresence>
+          {buildPhase !== "idle" && (
+            <motion.div
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.4 }}
+              className="space-y-4"
+            >
+              {/* Step progress */}
+              <div className="rounded-xl border border-wz-border bg-wz-surface p-5">
+                <div className="mb-4 flex items-center justify-between">
+                  <span className="text-[13px] font-medium">Build progress</span>
+                  <span className="wz-mono text-[11px] text-wz-dim">
+                    {currentStep}/{BUILD_STEPS.length}
+                  </span>
+                </div>
+                <div className="grid grid-cols-5 gap-2">
+                  {BUILD_STEPS.map((step, i) => {
+                    const Icon = step.icon;
+                    const done = i < currentStep;
+                    const active = i === currentStep && isBuilding;
+                    return (
+                      <div key={step.id} className="space-y-2">
+                        <div
+                          className={`h-1 rounded-full transition-all ${
+                            done
+                              ? "bg-wz-accent"
+                              : active
+                              ? "bg-wz-accent/60"
+                              : "bg-wz-border"
+                          }`}
+                        />
+                        <div
+                          className={`flex items-center gap-1.5 text-[11px] ${
+                            done
+                              ? "text-wz-accent"
+                              : active
+                              ? "text-wz-fg"
+                              : "text-wz-faint"
+                          }`}
+                        >
+                          <Icon className="h-3 w-3" />
+                          <span className="hidden truncate sm:inline">
+                            {step.label}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Terminal */}
+              <div className="overflow-hidden rounded-xl border border-wz-border bg-wz-surface">
+                <div className="flex items-center gap-3 border-b border-wz-border bg-wz-surface2 px-4 py-2.5">
+                  <div className="flex gap-1.5">
+                    <div className="h-2.5 w-2.5 rounded-full bg-wz-faint/40" />
+                    <div className="h-2.5 w-2.5 rounded-full bg-wz-faint/40" />
+                    <div className="h-2.5 w-2.5 rounded-full bg-wz-faint/40" />
+                  </div>
+                  <span className="wz-mono text-[11px] text-wz-dim">
+                    nilcc-build.log
+                  </span>
+                  <div className="ml-auto">
+                    {isBuilding && (
+                      <span className="flex items-center gap-1.5 text-[11px] text-amber-400">
+                        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-400" />
+                        Building
+                      </span>
+                    )}
+                    {buildPhase === "done" && (
+                      <span className="flex items-center gap-1.5 text-[11px] text-wz-accent">
+                        <CheckCircle2 className="h-3 w-3" /> Complete
+                      </span>
+                    )}
+                    {buildPhase === "failed" && (
+                      <span className="flex items-center gap-1.5 text-[11px] text-red-400">
+                        <XCircle className="h-3 w-3" /> Failed
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="wz-scroll wz-mono h-80 overflow-y-auto bg-wz-bg p-4 text-[12px] leading-relaxed">
+                  {buildLogs.length === 0 && (
+                    <span className="text-wz-faint">Waiting for build logs…</span>
+                  )}
+                  {buildLogs.map((line) => (
+                    <div
+                      key={line.id}
+                      className={`mb-0.5 ${
+                        line.type === "success"
+                          ? "text-wz-accent"
+                          : line.type === "error"
+                          ? "text-red-400"
+                          : line.type === "warn"
+                          ? "text-amber-400"
+                          : "text-wz-muted"
+                      }`}
+                    >
+                      {line.text}
+                    </div>
+                  ))}
+                  {isBuilding && (
+                    <span className="animate-pulse text-wz-accent">▌</span>
+                  )}
+                  <div ref={logsEndRef} />
+                </div>
+              </div>
+
+              {/* Success */}
+              {buildPhase === "done" && deployedIrysId && (
+                <motion.div
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="flex items-center justify-between rounded-xl border border-wz-accent/35 bg-wz-accent/8 p-5"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 text-[14px] font-semibold text-wz-accent">
+                      <CheckCircle2 className="h-4 w-4" /> Deployment live
+                    </div>
+                    <div className="wz-mono mt-1 truncate text-[12px] text-wz-muted">
+                      {deployedIrysId}
+                    </div>
+                  </div>
+                  <a
+                    href={`https://gateway.irys.xyz/${deployedIrysId}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex h-9 items-center gap-1.5 rounded-md border border-wz-accent/40 bg-wz-accent/12 px-3 text-[12px] font-medium text-wz-accent transition-colors hover:bg-wz-accent/20"
+                  >
+                    Visit site
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                </motion.div>
+              )}
+
+              {/* Error */}
+              {buildPhase === "failed" && deployError && (
+                <motion.div
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="rounded-xl border border-red-500/35 bg-red-500/8 p-5"
+                >
+                  <div className="flex items-center gap-2 text-[14px] font-semibold text-red-400">
+                    <XCircle className="h-4 w-4" /> Build failed
+                  </div>
+                  <div className="wz-mono mt-2 break-all text-[12px] text-wz-muted">
+                    {deployError}
+                  </div>
+                  <button
+                    onClick={() => {
+                      setBuildPhase("idle");
+                      setDeployError(null);
+                      setBuildLogs([]);
+                    }}
+                    className="mt-4 flex h-8 items-center rounded-md border border-wz-border bg-wz-surface2 px-3 text-[12px] text-wz-muted transition-colors hover:border-wz-borderHover hover:text-wz-fg"
+                  >
+                    Dismiss &amp; retry
+                  </button>
+                </motion.div>
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </div>
-  )
-} 
+  );
+}

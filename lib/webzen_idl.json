@@ -1,0 +1,191 @@
+{
+  "version": "0.1.0",
+  "name": "webzen",
+  "instructions": [
+    {
+      "name": "initializePlatform",
+      "discriminator": [119, 201, 101, 45, 75, 122, 89, 3],
+      "accounts": [
+        { "name": "platformConfig", "writable": true, "signer": false },
+        { "name": "authority", "writable": true, "signer": true },
+        { "name": "treasury", "writable": false, "signer": false },
+        { "name": "systemProgram", "writable": false, "signer": false }
+      ],
+      "args": [
+        { "name": "deploymentFee", "type": "u64" },
+        { "name": "backendSigner", "type": "pubkey" }
+      ]
+    },
+    {
+      "name": "initializeProject",
+      "discriminator": [69, 126, 215, 37, 20, 60, 73, 235],
+      "accounts": [
+        { "name": "project", "writable": true, "signer": false },
+        { "name": "platformConfig", "writable": false, "signer": false },
+        { "name": "owner", "writable": true, "signer": true },
+        { "name": "systemProgram", "writable": false, "signer": false }
+      ],
+      "args": [
+        { "name": "domainName", "type": "string" },
+        { "name": "githubRepoUrl", "type": "string" },
+        { "name": "projectName", "type": "string" },
+        { "name": "branch", "type": "string" }
+      ]
+    },
+    {
+      "name": "payForDeployment",
+      "discriminator": [173, 176, 18, 124, 173, 198, 249, 18],
+      "accounts": [
+        { "name": "project", "writable": true, "signer": false },
+        { "name": "platformConfig", "writable": true, "signer": false },
+        { "name": "userUsdcAta", "writable": true, "signer": false },
+        { "name": "treasuryUsdcAta", "writable": true, "signer": false },
+        { "name": "usdcMint", "writable": false, "signer": false },
+        { "name": "payer", "writable": true, "signer": true },
+        { "name": "owner", "writable": false, "signer": false },
+        { "name": "tokenProgram", "writable": false, "signer": false },
+        { "name": "systemProgram", "writable": false, "signer": false }
+      ],
+      "args": [
+        { "name": "commitHash", "type": "string" }
+      ]
+    },
+    {
+      "name": "updateDeploymentHash",
+      "discriminator": [194, 182, 75, 81, 242, 184, 122, 226],
+      "accounts": [
+        { "name": "project", "writable": true, "signer": false },
+        { "name": "platformConfig", "writable": false, "signer": false },
+        { "name": "backendSigner", "writable": false, "signer": true },
+        { "name": "snsNameRecord", "writable": true, "signer": false },
+        { "name": "snsProgram", "writable": false, "signer": false },
+        { "name": "systemProgram", "writable": false, "signer": false }
+      ],
+      "args": [
+        { "name": "irysTransactionId", "type": "string" },
+        { "name": "commitHash", "type": "string" },
+        { "name": "buildDurationSecs", "type": "u64" }
+      ]
+    },
+    {
+      "name": "markDeploymentFailed",
+      "discriminator": [203, 86, 232, 138, 0, 160, 251, 237],
+      "accounts": [
+        { "name": "project", "writable": true, "signer": false },
+        { "name": "platformConfig", "writable": false, "signer": false },
+        { "name": "backendSigner", "writable": false, "signer": true },
+        { "name": "snsNameRecord", "writable": true, "signer": false },
+        { "name": "snsProgram", "writable": false, "signer": false },
+        { "name": "systemProgram", "writable": false, "signer": false }
+      ],
+      "args": [
+        { "name": "errorMessage", "type": "string" }
+      ]
+    },
+    {
+      "name": "updateProjectConfig",
+      "discriminator": [92, 158, 238, 143, 67, 224, 25, 155],
+      "accounts": [
+        { "name": "project", "writable": true, "signer": false },
+        { "name": "owner", "writable": false, "signer": true }
+      ],
+      "args": [
+        { "name": "newGithubRepoUrl", "type": { "option": "string" } },
+        { "name": "newBranch", "type": { "option": "string" } },
+        { "name": "newProjectName", "type": { "option": "string" } }
+      ]
+    },
+    {
+      "name": "updatePlatformConfig",
+      "discriminator": [195, 60, 76, 129, 146, 45, 67, 143],
+      "accounts": [
+        { "name": "platformConfig", "writable": true, "signer": false },
+        { "name": "authority", "writable": false, "signer": true }
+      ],
+      "args": [
+        { "name": "newFee", "type": { "option": "u64" } },
+        { "name": "newBackendSigner", "type": { "option": "pubkey" } }
+      ]
+    }
+  ],
+  "accounts": [
+    {
+      "name": "PlatformConfig",
+      "discriminator": [160, 78, 128, 0, 248, 83, 230, 160]
+    },
+    {
+      "name": "ProjectState",
+      "discriminator": [41, 49, 200, 239, 125, 191, 219, 242]
+    }
+  ],
+  "types": [
+    {
+      "name": "DeploymentStatus",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          { "name": "Idle" },
+          { "name": "Building" },
+          { "name": "Live" },
+          { "name": "Failed" }
+        ]
+      }
+    },
+    {
+      "name": "PlatformConfig",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          { "name": "authority", "type": "pubkey" },
+          { "name": "backendSigner", "type": "pubkey" },
+          { "name": "treasury", "type": "pubkey" },
+          { "name": "deploymentFee", "type": "u64" },
+          { "name": "totalDeployments", "type": "u64" },
+          { "name": "totalRevenue", "type": "u64" },
+          { "name": "bump", "type": "u8" }
+        ]
+      }
+    },
+    {
+      "name": "ProjectState",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          { "name": "owner", "type": "pubkey" },
+          { "name": "domainName", "type": "string" },
+          { "name": "githubRepoUrl", "type": "string" },
+          { "name": "projectName", "type": "string" },
+          { "name": "branch", "type": "string" },
+          { "name": "latestIrysHash", "type": "string" },
+          { "name": "latestCommit", "type": "string" },
+          { "name": "deploymentCount", "type": "u64" },
+          {
+            "name": "status",
+            "type": { "defined": { "name": "DeploymentStatus" } }
+          },
+          { "name": "createdAt", "type": "i64" },
+          { "name": "updatedAt", "type": "i64" },
+          { "name": "bump", "type": "u8" }
+        ]
+      }
+    }
+  ],
+  "errors": [
+    { "code": 6000, "name": "Unauthorized", "msg": "Unauthorized: You are not permitted to perform this action" },
+    { "code": 6001, "name": "DeploymentInProgress", "msg": "A deployment is already in progress for this project" },
+    { "code": 6002, "name": "DomainTooLong", "msg": "Domain name is too long (max 64 characters)" },
+    { "code": 6003, "name": "RepoUrlTooLong", "msg": "Repository URL is too long (max 256 characters)" },
+    { "code": 6004, "name": "NameTooLong", "msg": "Project name is too long (max 64 characters)" },
+    { "code": 6005, "name": "CommitTooLong", "msg": "Commit hash is too long (max 42 characters)" },
+    { "code": 6006, "name": "HashTooLong", "msg": "Irys hash is too long (max 64 characters)" },
+    { "code": 6007, "name": "InvalidDomainFormat", "msg": "Invalid domain format" },
+    { "code": 6008, "name": "EmptyField", "msg": "Field cannot be empty" },
+    { "code": 6009, "name": "InvalidTokenAccount", "msg": "Invalid token account: wrong owner" },
+    { "code": 6010, "name": "InvalidMint", "msg": "Invalid mint: expected USDC mint" },
+    { "code": 6011, "name": "InvalidTreasury", "msg": "Invalid treasury account" },
+    { "code": 6012, "name": "InvalidFee", "msg": "Deployment fee must be greater than zero" },
+    { "code": 6013, "name": "Overflow", "msg": "Arithmetic overflow" },
+    { "code": 6014, "name": "SnsUpdateFailed", "msg": "Failed to update the SNS domain record via CPI" }
+  ],
+  "address": "EKMYKZmrb64Lw98k8DP4Z8GbyTvxQdo3xq13qB5VDvL6"
+}
